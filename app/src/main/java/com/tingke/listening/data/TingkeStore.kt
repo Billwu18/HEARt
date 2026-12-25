@@ -1,0 +1,227 @@
+package com.tingke.listening.data
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Process-wide single source of truth. All state mutations happen on the main
+ * thread (UI, foreground service, notification action); persistence runs on one
+ * background executor using atomic temp-file replacement in the app's private
+ * files directory. Nothing here ever leaves the app sandbox.
+ */
+object TingkeStore {
+
+    private val lock = Any()
+    private lateinit var stateFile: File
+    private lateinit var backupFile: File
+    private var initialized = false
+
+    private val _state = MutableStateFlow(PersistedState())
+    val state: StateFlow<PersistedState> = _state
+
+    private val executor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "tingke-store").apply { isDaemon = true }
+    }
+    private val pending = AtomicReference<PersistedState?>(null)
+    private val saving = AtomicBoolean(false)
+
+    fun init(context: Context) {
+        if (initialized) return
+        synchronized(lock) {
+            if (initialized) return
+            val dir = context.applicationContext.filesDir
+            stateFile = File(dir, "tingke-state.json")
+            backupFile = File(dir, "tingke-state.backup.json")
+            val loaded = try {
+                if (stateFile.exists()) StateJson.decode(stateFile.readText()) else null
+            } catch (_: Exception) {
+                null
+            } ?: PersistedState()
+            _state.value = loaded
+            initialized = true
+            val pruned = Retention.prune(loaded, System.currentTimeMillis())
+            if (pruned != loaded) update { pruned }
+        }
+    }
+
+    /** Returns true when the state actually changed. */
+    fun update(save: Boolean = true, transform: (PersistedState) -> PersistedState): Boolean {
+        val next: PersistedState
+        synchronized(lock) {
+            val cur = _state.value
+            next = transform(cur)
+            if (next == cur) return false
+            _state.value = next
+        }
+        if (save) scheduleSave(next)
+        return true
+    }
+
+    /** Ask the saver to pick up the latest in-memory state (used after unsaved ticks). */
+    fun persistCurrent() {
+        if (!initialized) return
+        scheduleSave(_state.value)
+    }
+
+    fun applyImport(payload: ImportPayload) {
+        update { current -> ExportCodec.applyImport(current, payload) }
+    }
+
+    /** Clears all recorded history and weekly choices; keeps onboarding and starts in a paused state. */
+    fun clearAllData() {
+        update { current ->
+            current.copy(
+                sessions = emptyList(),
+                days = emptyMap(),
+                breaks = emptyList(),
+                feelings = emptyList(),
+                pauseInviteOn = false,
+                statsPaused = true,
+                weeklyAnchor = null,
+                weeklyAnchorWeek = null,
+                weeklyOptOutWeek = null,
+                lastObservedAt = null,
+                volumeCalibrations = emptyList(),
+            )
+        }
+    }
+
+    fun addBreak(nowMs: Long = System.currentTimeMillis()): BreakRecord {
+        val record = BreakRecord("br-${nowMs}-${(0..9999).random()}", nowMs, BREAK_SECONDS)
+        update { current -> current.copy(breaks = current.breaks + record) }
+        return record
+    }
+
+    /** Undo a self-reported break; removes only the matching record and never touches sessions. */
+    fun removeBreak(id: String) {
+        update { current -> current.copy(breaks = current.breaks.filterNot { it.id == id }) }
+    }
+
+    /** v0.7.0: one latest calibration profile per headphone key; older profiles for other keys stay. */
+    fun upsertVolumeCalibration(profile: VolumeCalibrationProfile) {
+        if (!VolumeCalibrationMath.profileIsValid(profile)) return
+        update { current ->
+            val others = current.volumeCalibrations.filterNot { it.deviceKey == profile.deviceKey }
+            current.copy(volumeCalibrations = (others + profile).takeLast(VolumeCalibrationProfile.MAX_PROFILES))
+        }
+    }
+
+    fun removeVolumeCalibration(deviceKey: String) {
+        update { current ->
+            current.copy(volumeCalibrations = current.volumeCalibrations.filterNot { it.deviceKey == deviceKey })
+        }
+    }
+
+    /** Deducts the fixed UI sample deduction from a closed session; the raw estimate is untouched. */
+    fun applyCorrection(sessionId: String, deductionMs: Long, reason: String) {
+        update { current ->
+            current.copy(sessions = current.sessions.map { s ->
+                if (s.id != sessionId || s.endMs == null) s
+                else {
+                    val allowed = deductionMs.coerceIn(0L, (s.countedMs - s.correctedMs).coerceAtLeast(0L))
+                    if (allowed <= 0L) s
+                    else s.copy(
+                        correctedMs = s.correctedMs + allowed,
+                        correctionReason = reason.take(MAX_CORRECTION_REASON),
+                    )
+                }
+            })
+        }
+    }
+
+    fun undoCorrection(sessionId: String) {
+        update { current ->
+            current.copy(sessions = current.sessions.map { s ->
+                if (s.id == sessionId) s.copy(correctedMs = 0L, correctionReason = null) else s
+            })
+        }
+    }
+
+    /**
+     * Adds or replaces the single subjective feeling record for a closed session.
+     * Values are clamped to 0..2. This never changes the raw session estimate.
+     */
+    fun setFeeling(
+        sessionId: String,
+        ringing: Int,
+        muffled: Int,
+        fullness: Int,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        val r = ringing.coerceIn(0, MAX_FEELING_LEVEL)
+        val m = muffled.coerceIn(0, MAX_FEELING_LEVEL)
+        val f = fullness.coerceIn(0, MAX_FEELING_LEVEL)
+        return update { current ->
+            val session = current.sessions.firstOrNull { it.id == sessionId && it.endMs != null }
+            if (session == null) {
+                current
+            } else {
+                val existing = current.feelings.firstOrNull { it.sessionId == sessionId }
+                val record = HearingFeeling(
+                    id = existing?.id ?: "feel-$sessionId",
+                    sessionId = sessionId,
+                    atMs = nowMs,
+                    ringing = r,
+                    muffled = m,
+                    fullness = f,
+                )
+                current.copy(feelings = current.feelings.filter { it.sessionId != sessionId } + record)
+            }
+        }
+    }
+
+    fun removeFeeling(sessionId: String) {
+        update { current -> current.copy(feelings = current.feelings.filter { it.sessionId != sessionId }) }
+    }
+
+    private fun scheduleSave(snapshot: PersistedState) {
+        if (!initialized) return
+        pending.set(snapshot)
+        if (saving.compareAndSet(false, true)) {
+            executor.execute { drain() }
+        }
+    }
+
+    private fun drain() {
+        try {
+            while (true) {
+                val snapshot = pending.getAndSet(null) ?: break
+                writeAtomic(snapshot)
+            }
+        } catch (_: Exception) {
+            // Disk errors must never crash the UI or the tracker; the in-memory state stays authoritative.
+        } finally {
+            saving.set(false)
+            if (pending.get() != null && saving.compareAndSet(false, true)) {
+                executor.execute { drain() }
+            }
+        }
+    }
+
+    private fun writeAtomic(snapshot: PersistedState) {
+        if (!initialized) return
+        val dir = stateFile.parentFile ?: return
+        val tmp = File(dir, "tingke-state.tmp")
+        tmp.writeText(StateJson.encode(snapshot))
+        if (stateFile.exists()) {
+            try {
+                stateFile.copyTo(backupFile, overwrite = true)
+            } catch (_: Exception) {
+                // Best-effort safety copy only.
+            }
+        }
+        if (!tmp.renameTo(stateFile)) {
+            // Windows-like replacement semantics are not guaranteed for rename over an existing file.
+            stateFile.delete()
+            if (!tmp.renameTo(stateFile)) {
+                tmp.copyTo(stateFile, overwrite = true)
+                tmp.delete()
+            }
+        }
+    }
+}

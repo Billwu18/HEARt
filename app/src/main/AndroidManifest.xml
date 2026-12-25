@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      No INTERNET, no RECORD_AUDIO, no location/UsageStats/accessibility/notification-listener.
+      FOREGROUND_SERVICE + SPECIAL_USE + POST_NOTIFICATIONS: visible, silent ongoing status.
+      RECEIVE_BOOT_COMPLETED: optional auto-resume after reboot (user switch, default on).
+      BLUETOOTH_CONNECT: requested at runtime only when the user opts in to device names;
+      used only to read the connected Bluetooth audio product name (never pairing/scanning).
+      POST_PROMOTED_NOTIFICATIONS: Android 16+ non-runtime permission for the opt-in
+      "Live Updates" experiment (promotion is still decided by the system/user; no sandbox escape).
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <!-- v0.12.0: held only while a COUNTING tick is actively accumulating, to keep
+         screen-off playback math awake. Normal permission; no runtime prompt. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <application
+        android:name=".TingkeApplication"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:localeConfig="@xml/locales_config"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Tingke">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Tingke">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".service.TrackingService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Passive local listening-time estimate: read connected audio output types and media playback activity to estimate headphone playback duration. No audio recording, no pairing, no network transfer." />
+        </service>
+
+        <!-- Optional: resume tracking after boot / app update. No UI, no other broadcasts. -->
+        <receiver
+            android:name=".service.BootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- v0.12.0: Bluetooth A2DP/HFP connection broadcasts (exempt implicit broadcasts).
+             Never starts counting when the user paused; can silently recover an already-active
+             service or post a one-tap prompt. Wired-headset plug is not delivered to manifests. -->
+        <receiver
+            android:name=".service.HeadsetConnectReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED" />
+                <action android:name="android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".service.HeadsetPromptActionReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
+        <!-- Internal alarm target for the optional local weekly-letter reminder. -->
+        <receiver
+            android:name=".service.WeeklyReminderReceiver"
+            android:enabled="true"
+            android:exported="false" />
+    </application>
+
+</manifest>

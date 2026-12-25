@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches TingkeDarkColors.surface (#0E1513), the fixed dark scheme's green-black surface. -->
+    <color name="tingke_surface">#0E1513</color>
+</resources>

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 原版单耳机（保持不变） -->
+    <group
+        android:scaleX="2.4"
+        android:scaleY="2.4"
+        android:translateX="25.2"
+        android:translateY="25.2">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M12,1C7.03,1 3,5.03 3,10v7c0,1.66 1.34,3 3,3h3v-8H5v-2c0,-3.87 3.13,-7 7,-7s7,3.13 7,7v2h-4v8h3c1.66,0 3,-1.34 3,-3v-7c0,-4.97 -4.03,-9 -9,-9z" />
+    </group>
+    <!-- 耳机半圆内腔里的「电流表」：G1 的五个刻度 + 长指针，加一根短时针；全部白色，背景透出青绿 -->
+    <!-- 五道刻度（-52°/-26°/0°/+26°/+52°，内半径 11.8 → 外半径 14.2，线宽 2.4 圆头） -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M44.701,45.235 L42.810,43.758" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M48.827,41.894 L47.775,39.737" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M54.000,40.700 L54.000,38.300" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M59.173,41.894 L60.225,39.737" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M63.299,45.235 L65.190,43.758" />
+    <!-- 分针：严格指向 12 点和 1 点的中间（+13°），长度收到 9.0（避免与两侧刻度黏连）；轴心 (54,52.5) → (56.024,43.731)，线宽 3.2 圆头 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M54,52.5 L56.024,43.731" />
+    <!-- 短时针：指向 10 点刻度（-52°）→ (49.114,48.683)，线宽 3.2 圆头 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M54,52.5 L49.114,48.683" />
+    <!-- 轴点 r=2.2 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,50.3 A2.2,2.2 0 1 1 54,54.7 A2.2,2.2 0 1 1 54,50.3 Z" />
+</vector>

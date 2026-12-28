@@ -96,4 +96,40 @@ class StateFileRecoveryTest {
         assertTrue(decoded!!.sessions.isEmpty())
         assertTrue(decoded.onboardingSeen)
     }
+
+    @Test
+    fun wrongTypedSessionsFieldInvalidatesSnapshotButNullLegacyValueIsAccepted() {
+        val encoded = StateJson.encode(PersistedState(onboardingSeen = true))
+        val invalidValues = listOf<Any>(
+            JSONObject().put("x", 1),
+            "not-an-array",
+            1,
+            true,
+        )
+
+        for (value in invalidValues) {
+            val root = JSONObject(encoded).apply { put("sessions", value) }
+            assertNull("sessions=$value", StateJson.decode(root.toString()))
+        }
+
+        val nullRoot = JSONObject(encoded).apply { put("sessions", JSONObject.NULL) }
+        val decoded = StateJson.decode(nullRoot.toString())
+        assertNotNull(decoded)
+        assertTrue(decoded!!.sessions.isEmpty())
+        assertTrue(decoded.onboardingSeen)
+    }
+
+    @Test
+    fun clearingCorruptCopiesDoesNotTouchOtherFiles() = withDirectory { directory ->
+        val primary = File(directory, "tingke-state.json")
+        val corrupt = File(directory, "tingke-state.json.corrupt-1").apply { writeText("{broken") }
+        val unrelated = File(directory, "tingke-state.backup.json").apply { writeText("{}") }
+        val unrelated2 = File(directory, "notes.txt").apply { writeText("keep") }
+
+        StateFileRecovery.deleteCorruptCopies(primary)
+
+        assertTrue(!corrupt.exists())
+        assertTrue(unrelated.exists())
+        assertTrue(unrelated2.exists())
+    }
 }

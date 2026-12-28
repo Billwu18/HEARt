@@ -825,7 +825,7 @@ class TrackingService : Service() {
 
     private fun finishAndStop(nowWall: Long) {
         TingkeStore.update(save = false) { s -> closeOpen(s, nowWall) }
-        TingkeStore.persistCurrent()
+        flushBeforeTeardown()
         teardown()
         stopSelf()
     }
@@ -837,9 +837,17 @@ class TrackingService : Service() {
         }
         val nowWall = System.currentTimeMillis()
         TingkeStore.update(save = false) { s -> closeOpen(s.copy(statsPaused = true), nowWall) }
-        TingkeStore.persistCurrent()
+        flushBeforeTeardown()
         teardown()
         stopSelf()
+    }
+
+    /** Bounded best-effort flush for both system-destroy and explicit pause paths. */
+    private fun flushBeforeTeardown() {
+        val flushed = TingkeStore.flush(timeoutMs = 500L)
+        if (!flushed) {
+            Log.w(TAG, "state flush did not complete before service teardown")
+        }
     }
 
     private fun teardown() {
@@ -872,10 +880,7 @@ class TrackingService : Service() {
             // the next app open shows "统计中断" rather than pretending to run.
             val nowWall = System.currentTimeMillis()
             TingkeStore.update(save = false) { s -> closeOpen(s, nowWall) }
-            val flushed = TingkeStore.flush(timeoutMs = 500L)
-            if (!flushed) {
-                Log.w(TAG, "state flush did not complete before service teardown")
-            }
+            flushBeforeTeardown()
             begun = false
             handler.removeCallbacksAndMessages(null)
             unregisterCallbacks()

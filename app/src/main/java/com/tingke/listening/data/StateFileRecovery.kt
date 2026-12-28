@@ -66,4 +66,13 @@ internal object StateFileRecovery {
         }
         return candidate
     }
+
+    /** Removes recovery copies of recorded history when the user clears all local data. */
+    fun deleteCorruptCopies(primaryFile: File) {
+        val directory = primaryFile.parentFile ?: return
+        val prefix = "${primaryFile.name}.corrupt-"
+        directory.listFiles()
+            ?.filter { it.isFile && it.name.startsWith(prefix) }
+            ?.forEach { it.delete() }
+    }
 }

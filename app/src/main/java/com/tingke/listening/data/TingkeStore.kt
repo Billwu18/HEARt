@@ -122,6 +122,7 @@ object TingkeStore {
                 volumeCalibrations = emptyList(),
             )
         }
+        if (initialized) StateFileRecovery.deleteCorruptCopies(stateFile)
     }
 
     fun addBreak(nowMs: Long = System.currentTimeMillis()): BreakRecord {
@@ -221,7 +222,7 @@ object TingkeStore {
     }
 
     private fun drain() {
-        var failed = false
+        var failedSnapshot: PersistedState? = null
         try {
             while (true) {
                 val snapshot = pending.getAndSet(null) ?: break
@@ -232,15 +233,18 @@ object TingkeStore {
                     // Do not lose the failed snapshot. A newer queued snapshot wins.
                     pending.compareAndSet(null, snapshot)
                     _persistenceError.value = error.javaClass.simpleName
-                    failed = true
+                    failedSnapshot = snapshot
                     break
                 }
             }
         } finally {
             saving.set(false)
-            // Do not immediately spin on a persistent disk error. A later state
-            // update or retryPersistence() will schedule another attempt.
-            if (!failed && pending.get() != null && saving.compareAndSet(false, true)) {
+            // Do not spin on the snapshot that just failed. A newer snapshot that
+            // arrived while the write was in flight must still be attempted.
+            val queued = pending.get()
+            val hasNewerSnapshot = queued != null &&
+                (failedSnapshot == null || queued !== failedSnapshot)
+            if (hasNewerSnapshot && saving.compareAndSet(false, true)) {
                 executor.execute { drain() }
             }
         }
@@ -256,9 +260,14 @@ object TingkeStore {
         writeSynced(stagedPrimary, encoded)
 
         try {
-            // Preserve the previous primary as backup before replacing it. If
-            // staging the backup fails, abort without touching the primary.
-            if (stateFile.isFile) {
+            // Preserve only a decodable previous primary as backup. A corrupt file
+            // must not overwrite the last known-good backup during a later save.
+            val previous = try {
+                if (stateFile.isFile) StateJson.decode(stateFile.readText()) else null
+            } catch (_: Exception) {
+                null
+            }
+            if (previous != null) {
                 copySynced(stateFile, stagedBackup)
                 replaceFile(stagedBackup, backupFile)
             }

@@ -462,7 +462,8 @@ fun TingkeApp() {
                     if (persistenceError != null) {
                         Surface(
                             color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth()
+                                .semantics { liveRegion = LiveRegionMode.Polite },
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),

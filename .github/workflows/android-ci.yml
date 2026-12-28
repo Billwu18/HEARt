@@ -7,6 +7,7 @@ on:
     branches:
       - main
       - "audit/**"
+      - "fix/**"
 
 permissions:
   contents: read
@@ -25,17 +26,40 @@ jobs:
       # SHA-256 object format. The codeload archive is sufficient for Gradle.
       - name: Download source archive
         env:
+          SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
+          set -euo pipefail
+
           curl --fail --location --retry 3 \
-            "https://codeload.github.com/${GITHUB_REPOSITORY}/zip/${SOURCE_SHA}" \
+            "https://codeload.github.com/${SOURCE_REPO}/zip/${SOURCE_SHA}" \
             --output source.zip
+
           mkdir source
           unzip -q source.zip -d source
-          shopt -s dotglob
-          entries=(source/*/*)
-          test "${#entries[@]}" -gt 0
-          cp -a "${entries[@]}" .
+
+          mapfile -t archive_entries < <(find source -mindepth 1 -maxdepth 1 -print)
+          if [ "${#archive_entries[@]}" -ne 1 ] || [ ! -d "${archive_entries[0]}" ]; then
+            echo "::error::Expected exactly one top-level source directory in the archive"
+            exit 1
+          fi
+
+          source_root="${archive_entries[0]}"
+          if [ ! -f "${source_root}/gradlew" ] ||
+             [ ! -f "${source_root}/settings.gradle.kts" ] ||
+             [ ! -d "${source_root}/app" ]; then
+            echo "::error::The extracted archive does not contain a valid HEARt Gradle project"
+            exit 1
+          fi
+
+          cp -a "${source_root}/." .
+          if [ ! -x ./gradlew ]; then
+            chmod +x ./gradlew
+          fi
+          test -f ./gradlew
+          test -f ./settings.gradle.kts
+          test -d ./app
+
           rm -rf source source.zip
 
       - name: Set up JDK 17

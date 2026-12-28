@@ -35,6 +35,34 @@ class EstimatorTest {
     }
 
     @Test
+    fun duplicatePositiveCallbackCannotSatisfySecondSampleConfirmation() {
+        val (firstStatus, firstStreak) = Estimator.nextStatus(null, obs(), 0)
+        assertEquals(EstimateStatus.IDLE_HEADPHONES, firstStatus)
+        assertEquals(1, firstStreak)
+
+        val (duplicateStatus, duplicateStreak) = Estimator.nextStatus(
+            firstStatus, obs(), firstStreak, positiveSampleEligible = false,
+        )
+        assertEquals(EstimateStatus.IDLE_HEADPHONES, duplicateStatus)
+        assertEquals(1, duplicateStreak)
+
+        val (confirmedStatus, confirmedStreak) = Estimator.nextStatus(
+            duplicateStatus, obs(), duplicateStreak, positiveSampleEligible = true,
+        )
+        assertEquals(EstimateStatus.COUNTING, confirmedStatus)
+        assertEquals(2, confirmedStreak)
+    }
+
+    @Test
+    fun ineligiblePositiveRefreshDoesNotInterruptAnExistingCountedState() {
+        val (status, streak) = Estimator.nextStatus(
+            EstimateStatus.COUNTING, obs(), 2, positiveSampleEligible = false,
+        )
+        assertEquals(EstimateStatus.COUNTING, status)
+        assertEquals(2, streak)
+    }
+
+    @Test
     fun negativeObservationFreezesImmediately() {
         val (status, streak) = Estimator.nextStatus(EstimateStatus.COUNTING, obs(media = false), 5)
         assertEquals(EstimateStatus.MEDIA_PAUSED, status)

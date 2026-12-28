@@ -85,6 +85,8 @@ class TrackingService : Service() {
     private var lastDayKey: String? = null
     private var lastStatus: EstimateStatus? = null
     private var positiveStreak = 0
+    /** Last eligible positive sample; prevents callback bursts from faking two samples. */
+    private var lastPositiveObservationMono = 0L
 
     private var inviteDismissedForPause = false
     private var lastPersistAt = 0L
@@ -222,6 +224,7 @@ class TrackingService : Service() {
         begun = true
         lastStatus = null
         positiveStreak = 0
+        lastPositiveObservationMono = 0L
         lastDayKey = null
         lastTickMono = SystemClock.elapsedRealtime()
         lastTickWall = nowWall
@@ -383,8 +386,22 @@ class TrackingService : Service() {
 
         // 2) Re-read observation and classify (event callbacks only trigger this).
         val observation = readObservation()
-        val (newStatus, newStreak) = Estimator.nextStatus(prevStatus, observation, positiveStreak, userPaused = false)
+        val previousPositiveStreak = positiveStreak
+        val positiveSampleEligible = lastPositiveObservationMono == 0L ||
+            nowMono - lastPositiveObservationMono >= MIN_POSITIVE_SAMPLE_INTERVAL_MS
+        val (newStatus, newStreak) = Estimator.nextStatus(
+            prevStatus,
+            observation,
+            positiveStreak,
+            userPaused = false,
+            positiveSampleEligible = positiveSampleEligible,
+        )
         positiveStreak = newStreak
+        if (newStreak == 0) {
+            lastPositiveObservationMono = 0L
+        } else if (newStreak > previousPositiveStreak) {
+            lastPositiveObservationMono = nowMono
+        }
 
         // 3) Transition the ledger.
         // A counted round is held through a short media pause: if playback is back to
@@ -1352,6 +1369,8 @@ class TrackingService : Service() {
 
         /** A gap longer than this is treated as unseen time: never back-filled. */
         private const val MAX_DELTA_MS = 2_500L
+        /** Positive confirmation samples must be separated; callback bursts are not samples. */
+        private const val MIN_POSITIVE_SAMPLE_INTERVAL_MS = 750L
 
         /** Explicit user action: start or continue statistics (starts the foreground service). */
         fun start(context: Context) {

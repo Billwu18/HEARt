@@ -165,6 +165,7 @@ are currently written in Chinese.
 
 - [Project scope and known limits](THE_FIRST_DAY.md)
 - [Architecture](docs/architecture.md)
+- [Tracking service lifecycle](docs/service-lifecycle.md)
 - [Permissions and privacy](docs/privacy-and-permissions.md)
 - [Estimation methods and limits](docs/estimation-boundaries.md)
 - [Volume calibration](docs/calibration.md)

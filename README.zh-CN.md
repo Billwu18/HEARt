@@ -136,6 +136,7 @@ flowchart LR
 
 - [项目状态与边界](THE_FIRST_DAY.md)
 - [架构说明](docs/architecture.md)
+- [追踪服务生命周期](docs/service-lifecycle.md)
 - [权限与隐私](docs/privacy-and-permissions.md)
 - [估算方法与边界](docs/estimation-boundaries.md)
 - [音量校准说明](docs/calibration.md)

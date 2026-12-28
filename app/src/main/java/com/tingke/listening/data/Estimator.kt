@@ -50,6 +50,7 @@ object Estimator {
         observation: AudioObservation,
         positiveStreak: Int,
         userPaused: Boolean = false,
+        positiveSampleEligible: Boolean = true,
     ): Pair<EstimateStatus, Int> {
         if (userPaused) return EstimateStatus.USER_PAUSED to 0
 
@@ -58,7 +59,10 @@ object Estimator {
             // An empty list during a track transition is not negative: isMusicActive still leads.
             val mediaUsageOk = observation.mediaUsageConfirmed || !observation.anyPlaybackConfig
             return if (observation.hasUniqueHeadphoneRoute && mediaUsageOk) {
-                val streak = positiveStreak + 1
+                // Callback-triggered observations may arrive back-to-back. They can
+                // refresh the state immediately, but must not satisfy the two-sample
+                // confirmation unless the caller confirms enough monotonic time elapsed.
+                val streak = if (positiveSampleEligible) positiveStreak + 1 else positiveStreak
                 val status = if (previous == EstimateStatus.COUNTING || streak >= 2) {
                     EstimateStatus.COUNTING
                 } else {

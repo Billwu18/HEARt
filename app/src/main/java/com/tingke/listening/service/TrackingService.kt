@@ -334,8 +334,7 @@ class TrackingService : Service() {
             return
         }
 
-        var delta = nowMono - lastTickMono
-        if (delta < 0L || delta > MAX_DELTA_MS) delta = 0L
+        val delta = ElapsedTimePolicy.deltaOrZero(lastTickMono, nowMono, MAX_DELTA_MS)
         val prevStatus = lastStatus
         val todayKey = TingkeTime.dayKey(nowWall, zone)
         val mediaVolumeSample = readMediaVolumeSample()

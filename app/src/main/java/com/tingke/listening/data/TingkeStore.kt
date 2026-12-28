@@ -37,11 +37,7 @@ object TingkeStore {
             val dir = context.applicationContext.filesDir
             stateFile = File(dir, "tingke-state.json")
             backupFile = File(dir, "tingke-state.backup.json")
-            val loaded = try {
-                if (stateFile.exists()) StateJson.decode(stateFile.readText()) else null
-            } catch (_: Exception) {
-                null
-            } ?: PersistedState()
+            val loaded = StateFileRecovery.load(stateFile, backupFile)
             _state.value = loaded
             initialized = true
             val pruned = Retention.prune(loaded, System.currentTimeMillis())

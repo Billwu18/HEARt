@@ -169,6 +169,7 @@ are currently written in Chinese.
 - [Estimation methods and limits](docs/estimation-boundaries.md)
 - [Volume calibration](docs/calibration.md)
 - [Data format and migration](docs/data-format.md)
+- [Timekeeping and session accounting](docs/timekeeping.md)
 - [v0.17.6 build verification](docs/verification-v0.17.6.md)
 - [v0.17.6 release notes](docs/releases/v0.17.6.md)
 - [Third-party components and asset licenses](THIRD_PARTY_NOTICES.md)

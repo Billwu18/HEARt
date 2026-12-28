@@ -40,7 +40,7 @@ flowchart TB
 | `data/Statistics.kt`, `SessionGrouping.kt`, `TodayPresentation.kt` | 今日/周/日聚合、有效性、设备分组、文案口径 | 频谱或声压测量 |
 | `data/VolumeEstimate.kt`, `FeelingEstimate.kt`, `MultiFactorEstimate.kt` | 能量/听后感/组合的透明试验指标 | 临床判断或安全建议 |
 | `data/VolumeCalibration.kt` | 1 kHz 波形、校准档案校验、档位差值/权重与估算 dB | 设备级声压计 |
-| `data/TingkeStore.kt`, `StateJson.kt`, `Retention.kt` | 单一内存状态、主线程更新、后台串行原子写入、校验解码、保留期 | 网络同步 |
+| `data/TingkeStore.kt`, `AtomicStateFileWriter.kt`, `StateJson.kt`, `Retention.kt` | 单一内存状态、主线程更新、后台串行原子写入、校验解码、保留期 | 网络同步 |
 | `data/ExportCodec.kt` | 用户触发的格式识别、验证与整体替换导入 | 自动云备份 |
 | `service/TrackingService.kt` | 唯一计时写入者；音频/音量采样；前台通知、空拍与提醒状态编排 | 复杂数学规则本身 |
 | `service/*Policy*`, `data/*Policy.kt` | 连续提醒、暂停宽限、空拍准备、实时更新仲裁的可测试规则 | 系统是否批准提升 |

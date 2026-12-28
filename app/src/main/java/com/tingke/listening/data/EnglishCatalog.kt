@@ -721,6 +721,8 @@ internal object EnglishCatalog {
         "到点提醒 · 暂停即开始" to "Timely reminder · Starts on pause",
         "空拍准备好了" to "the break is ready",
         "仅实际暂停后的 30 秒计入；2 分钟内未暂停则自动取消。" to "Only a genuine 30-second pause counts; the break cancels automatically if playback is not paused within 2 minutes.",
+        "本机记录暂未成功保存。请保持应用开启并重试。" to "Your records haven't been saved yet. Keep the app open and try again.",
+        "重试" to "Retry",
     )
 
     val rules: List<I18nTemplateRule> = listOf(

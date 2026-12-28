@@ -74,7 +74,8 @@ class TrackingService : Service() {
     private lateinit var audioManager: AudioManager
 
     private var begun = false
-    private var callbacksRegistered = false
+    private var deviceCallbackRegistered = false
+    private var playbackCallbackRegistered = false
     /** v0.12.0: held only while COUNTING, released on any other state, teardown and destroy. */
     private var countingWakeLock: PowerManager.WakeLock? = null
 
@@ -268,27 +269,43 @@ class TrackingService : Service() {
     }
 
     private fun registerCallbacks() {
-        if (callbacksRegistered) return
-        try {
-            audioManager.registerAudioDeviceCallback(deviceCallback, handler)
-            audioManager.registerAudioPlaybackCallback(playbackCallback, handler)
-            callbacksRegistered = true
-        } catch (_: Exception) {
-            callbacksRegistered = false
+        if (!deviceCallbackRegistered) {
+            deviceCallbackRegistered = try {
+                audioManager.registerAudioDeviceCallback(deviceCallback, handler)
+                true
+            } catch (e: Exception) {
+                Log.w(TAG, "audio device callback registration failed: ${e.javaClass.simpleName}")
+                false
+            }
+        }
+        if (!playbackCallbackRegistered) {
+            playbackCallbackRegistered = try {
+                audioManager.registerAudioPlaybackCallback(playbackCallback, handler)
+                true
+            } catch (e: Exception) {
+                Log.w(TAG, "audio playback callback registration failed: ${e.javaClass.simpleName}")
+                false
+            }
         }
     }
 
     private fun unregisterCallbacks() {
-        if (!callbacksRegistered) return
-        try {
-            audioManager.unregisterAudioDeviceCallback(deviceCallback)
-        } catch (_: Exception) {
+        if (deviceCallbackRegistered) {
+            try {
+                audioManager.unregisterAudioDeviceCallback(deviceCallback)
+            } catch (_: Exception) {
+            } finally {
+                deviceCallbackRegistered = false
+            }
         }
-        try {
-            audioManager.unregisterAudioPlaybackCallback(playbackCallback)
-        } catch (_: Exception) {
+        if (playbackCallbackRegistered) {
+            try {
+                audioManager.unregisterAudioPlaybackCallback(playbackCallback)
+            } catch (_: Exception) {
+            } finally {
+                playbackCallbackRegistered = false
+            }
         }
-        callbacksRegistered = false
     }
 
     /**
@@ -808,7 +825,7 @@ class TrackingService : Service() {
 
     private fun finishAndStop(nowWall: Long) {
         TingkeStore.update(save = false) { s -> closeOpen(s, nowWall) }
-        TingkeStore.persistCurrent()
+        flushBeforeTeardown()
         teardown()
         stopSelf()
     }
@@ -820,9 +837,17 @@ class TrackingService : Service() {
         }
         val nowWall = System.currentTimeMillis()
         TingkeStore.update(save = false) { s -> closeOpen(s.copy(statsPaused = true), nowWall) }
-        TingkeStore.persistCurrent()
+        flushBeforeTeardown()
         teardown()
         stopSelf()
+    }
+
+    /** Bounded best-effort flush for both system-destroy and explicit pause paths. */
+    private fun flushBeforeTeardown() {
+        val flushed = TingkeStore.flush(timeoutMs = 500L)
+        if (!flushed) {
+            Log.w(TAG, "state flush did not complete before service teardown")
+        }
     }
 
     private fun teardown() {
@@ -855,7 +880,7 @@ class TrackingService : Service() {
             // the next app open shows "统计中断" rather than pretending to run.
             val nowWall = System.currentTimeMillis()
             TingkeStore.update(save = false) { s -> closeOpen(s, nowWall) }
-            TingkeStore.persistCurrent()
+            flushBeforeTeardown()
             begun = false
             handler.removeCallbacksAndMessages(null)
             unregisterCallbacks()

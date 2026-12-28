@@ -4,6 +4,12 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -24,6 +30,13 @@ object TingkeStore {
     private val _state = MutableStateFlow(PersistedState())
     val state: StateFlow<PersistedState> = _state
 
+    /**
+     * Non-null while the latest snapshot could not be persisted. The in-memory
+     * state remains available, but callers should surface this degraded state.
+     */
+    private val _persistenceError = MutableStateFlow<String?>(null)
+    val persistenceError: StateFlow<String?> = _persistenceError
+
     private val executor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "tingke-store").apply { isDaemon = true }
     }
@@ -37,11 +50,7 @@ object TingkeStore {
             val dir = context.applicationContext.filesDir
             stateFile = File(dir, "tingke-state.json")
             backupFile = File(dir, "tingke-state.backup.json")
-            val loaded = try {
-                if (stateFile.exists()) StateJson.decode(stateFile.readText()) else null
-            } catch (_: Exception) {
-                null
-            } ?: PersistedState()
+            val loaded = StateFileRecovery.load(stateFile, backupFile)
             _state.value = loaded
             initialized = true
             val pruned = Retention.prune(loaded, System.currentTimeMillis())
@@ -68,6 +77,30 @@ object TingkeStore {
         scheduleSave(_state.value)
     }
 
+    /** Explicit retry for a previously failed write, always using the newest state. */
+    fun retryPersistence() {
+        if (!initialized) return
+        scheduleSave(_state.value)
+    }
+
+    /**
+     * Best-effort bounded flush for service teardown. The single-thread executor
+     * orders this barrier after any already scheduled drain. It never blocks
+     * indefinitely; false means data is still pending or the last write failed.
+     */
+    fun flush(timeoutMs: Long = 500L): Boolean {
+        if (!initialized) return true
+        scheduleSave(_state.value)
+        val barrier = CountDownLatch(1)
+        return try {
+            executor.execute { barrier.countDown() }
+            barrier.await(timeoutMs.coerceAtLeast(0L), TimeUnit.MILLISECONDS) &&
+                pending.get() == null && _persistenceError.value == null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun applyImport(payload: ImportPayload) {
         update { current -> ExportCodec.applyImport(current, payload) }
     }
@@ -89,6 +122,7 @@ object TingkeStore {
                 volumeCalibrations = emptyList(),
             )
         }
+        if (initialized) StateFileRecovery.deleteCorruptCopies(stateFile)
     }
 
     fun addBreak(nowMs: Long = System.currentTimeMillis()): BreakRecord {
@@ -188,16 +222,29 @@ object TingkeStore {
     }
 
     private fun drain() {
+        var failedSnapshot: PersistedState? = null
         try {
             while (true) {
                 val snapshot = pending.getAndSet(null) ?: break
-                writeAtomic(snapshot)
+                try {
+                    writeAtomic(snapshot)
+                    _persistenceError.value = null
+                } catch (error: Exception) {
+                    // Do not lose the failed snapshot. A newer queued snapshot wins.
+                    pending.compareAndSet(null, snapshot)
+                    _persistenceError.value = error.javaClass.simpleName
+                    failedSnapshot = snapshot
+                    break
+                }
             }
-        } catch (_: Exception) {
-            // Disk errors must never crash the UI or the tracker; the in-memory state stays authoritative.
         } finally {
             saving.set(false)
-            if (pending.get() != null && saving.compareAndSet(false, true)) {
+            // Do not spin on the snapshot that just failed. A newer snapshot that
+            // arrived while the write was in flight must still be attempted.
+            val queued = pending.get()
+            val hasNewerSnapshot = queued != null &&
+                (failedSnapshot == null || queued !== failedSnapshot)
+            if (hasNewerSnapshot && saving.compareAndSet(false, true)) {
                 executor.execute { drain() }
             }
         }
@@ -205,23 +252,83 @@ object TingkeStore {
 
     private fun writeAtomic(snapshot: PersistedState) {
         if (!initialized) return
-        val dir = stateFile.parentFile ?: return
-        val tmp = File(dir, "tingke-state.tmp")
-        tmp.writeText(StateJson.encode(snapshot))
-        if (stateFile.exists()) {
-            try {
-                stateFile.copyTo(backupFile, overwrite = true)
+        val directory = stateFile.parentFile ?: error("State directory is unavailable")
+        val encoded = StateJson.encode(snapshot)
+        val stagedPrimary = File(directory, "${stateFile.name}.tmp")
+        val stagedBackup = File(directory, "${backupFile.name}.tmp")
+
+        writeSynced(stagedPrimary, encoded)
+
+        try {
+            // Preserve only a decodable previous primary as backup. A corrupt file
+            // must not overwrite the last known-good backup during a later save.
+            val previous = try {
+                if (stateFile.isFile) StateJson.decode(stateFile.readText()) else null
             } catch (_: Exception) {
-                // Best-effort safety copy only.
+                null
             }
+            if (previous != null) {
+                copySynced(stateFile, stagedBackup)
+                replaceFile(stagedBackup, backupFile)
+            }
+            replaceFile(stagedPrimary, stateFile)
+        } finally {
+            stagedPrimary.delete()
+            stagedBackup.delete()
         }
-        if (!tmp.renameTo(stateFile)) {
-            // Windows-like replacement semantics are not guaranteed for rename over an existing file.
-            stateFile.delete()
-            if (!tmp.renameTo(stateFile)) {
-                tmp.copyTo(stateFile, overwrite = true)
-                tmp.delete()
+    }
+
+    private fun writeSynced(file: File, content: String) {
+        FileOutputStream(file, false).use { stream ->
+            stream.write(content.toByteArray(Charsets.UTF_8))
+            stream.flush()
+            stream.fd.sync()
+        }
+    }
+
+    private fun copySynced(source: File, destination: File) {
+        FileOutputStream(destination, false).use { output ->
+            source.inputStream().use { input -> input.copyTo(output) }
+            output.flush()
+            output.fd.sync()
+        }
+    }
+
+    /**
+     * Prefer an atomic same-directory replacement. On filesystems that do not
+     * support it, move the old target aside and restore it if promotion fails.
+     * Never delete the only known-good copy before the staged file is ready.
+     */
+    private fun replaceFile(staged: File, target: File) {
+        try {
+            Files.move(
+                staged.toPath(),
+                target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+            return
+        } catch (_: AtomicMoveNotSupportedException) {
+            // Fall through to the rollback-based same-directory rename path.
+        }
+
+        val rollback = File(target.parentFile, "${target.name}.rollback")
+        if (rollback.exists() && !rollback.delete()) {
+            error("Cannot clear stale rollback file for ${target.name}")
+        }
+        val hadTarget = target.exists()
+        if (hadTarget && !target.renameTo(rollback)) {
+            error("Cannot stage existing ${target.name} for replacement")
+        }
+        if (!staged.renameTo(target)) {
+            if (hadTarget && !rollback.renameTo(target)) {
+                error("Replacement failed and previous ${target.name} could not be restored")
             }
+            error("Cannot promote staged file to ${target.name}")
+        }
+        if (hadTarget && !rollback.delete()) {
+            // The new target is valid; a stale rollback copy is harmless and
+            // preferable to risking the successfully replaced primary.
         }
     }
 }

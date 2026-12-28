@@ -224,4 +224,14 @@ class I18nTest {
             I18n.translate("日期格内显示当日“软件记录”的估算时长，底色越明显表示时长越长。选择日期可查看详情。"),
         )
     }
+
+    @Test
+    fun persistenceFailureBannerAndRetryButtonTranslateToEnglish() {
+        I18n.setLanguage("en")
+        assertEquals(
+            "Your records haven't been saved yet. Keep the app open and try again.",
+            I18n.translate("本机记录暂未成功保存。请保持应用开启并重试。"),
+        )
+        assertEquals("Retry", I18n.translate("重试"))
+    }
 }

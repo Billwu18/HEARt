@@ -6,7 +6,7 @@
 耳机播放时长，帮你看清一天和一周的聆听节奏，并可选地提醒你留出 30 秒
 空拍。它不录音、不联网、没有账号，也不把估算包装成声学测量或医疗诊断。
 
-> 当前版本 **0.17.5**，适配 Android 12 及以上。界面支持简体中文与英文。
+> 当前版本 **0.17.6**，适配 Android 12 及以上。界面支持简体中文与英文。
 > 可复现的是源代码和测试；签名密钥与 APK 二进制不提交到仓库。
 
 ## 界面预览 · English
@@ -17,8 +17,8 @@
 | **Today · Material You dark** | **Appearance & display · Material You dark** |
 | [![English Today screen in Material You dark theme](docs/images/en/today-dark-material-you.png)](docs/images/en/today-dark-material-you.png) | [![English appearance settings in Material You dark theme](docs/images/en/appearance-dark-material-you.png)](docs/images/en/appearance-dark-material-you.png) |
 
-以上为 **v0.17.5（versionCode 48）** 在 Xiaomi MIX 2 / Android 15 上的真实
-英文界面截图：浅色 Today 使用固定青绿，其余三张是 Material You + Dark。
+以上为 **v0.17.5** 设备构建在 Xiaomi MIX 2 / Android 15 上的真实英文界面
+截图；图示的正常界面在 v0.17.6 中未变。浅色 Today 使用固定青绿，其余三张是 Material You + Dark。
 截图保留了设备系统栏；示例中的数值来自测试机当时的估算记录，不代表每个人
 的用量。截图验证的范围只是画面与可见文案，不等于所有通知、音频路由或 OEM
 流程都在该设备上通过。
@@ -34,6 +34,8 @@
 - **音量校准（试验）**：通过对话参考语音或 1 kHz 试听，为不同耳机保存
   主观锚点档案；结果按设备分组，不含蓝牙地址。
 - **数据控制**：本地 JSON 导出/导入、清空、单段主动修正；关闭系统云备份。
+- **恢复与重试**：主文件损坏或中断替换时从有效备份/rollback 恢复，保留损坏
+  主文件供诊断；保存失败时在应用内显示重试提示。
 - **可访问性与外观**：48 dp 主要触控区、TalkBack 语义、浅/深色主题与
   固定/莫奈/自定义重点色。
 
@@ -138,8 +140,8 @@ flowchart LR
 - [估算方法与边界](docs/estimation-boundaries.md)
 - [音量校准说明](docs/calibration.md)
 - [数据格式与迁移](docs/data-format.md)
-- [v0.17.5 的构建验证](docs/verification.md)
-- [v0.17.5 发布说明](docs/releases/v0.17.5.md)
+- [v0.17.6 的构建验证](docs/verification-v0.17.6.md)
+- [v0.17.6 发布说明](docs/releases/v0.17.6.md)
 - [第三方组件与素材许可](THIRD_PARTY_NOTICES.md)
 - [贡献指南](CONTRIBUTING.md) · [安全披露](SECURITY.md)
 - [更新记录](CHANGELOG.md)

@@ -8,7 +8,7 @@ rhythm by day and by week, and can optionally invite you to take a 30-second
 break. It does not record audio, use the network, or require an account. It
 does not present estimates as acoustic measurements or medical advice.
 
-> Current version: **0.17.5** (`versionCode 48`), for Android 12 and later.
+> Current version: **0.17.6** (`versionCode 49`), for Android 12 and later.
 > The interface is available in English and Simplified Chinese. Source and
 > tests are reproducible; signing keys and APK binaries are not committed.
 
@@ -20,7 +20,8 @@ does not present estimates as acoustic measurements or medical advice.
 | **Today · Material You dark** | **Appearance & display · Material You dark** |
 | [![HEARt Today screen in Material You dark theme](docs/images/en/today-dark-material-you.png)](docs/images/en/today-dark-material-you.png) | [![HEARt appearance settings in Material You dark theme](docs/images/en/appearance-dark-material-you.png)](docs/images/en/appearance-dark-material-you.png) |
 
-These are real English-interface screenshots from **v0.17.5 (versionCode 48)**
+These are real English-interface screenshots from the **v0.17.5** device build.
+The normal-state screens shown here are unchanged in v0.17.6. They were captured
 on a Xiaomi MIX 2 running Android 15. Today in light mode uses the fixed teal
 theme; the other three use Material You + Dark. Device system bars are retained.
 Values are the test device's estimates at that moment, not a typical usage
@@ -43,6 +44,9 @@ notification, audio route, or OEM behavior passed on that device.
   device and do not contain Bluetooth addresses.
 - **Data control** — local JSON export/import, clear, and per-session corrections;
   Android cloud backup is disabled.
+- **Recovery and retry** — recover a valid local snapshot from backup or an
+  interrupted rollback, keep a corrupt primary for diagnosis, and show an
+  in-app retry banner when a save fails.
 - **Accessibility and appearance** — 48 dp primary touch targets, TalkBack
   semantics, light/dark themes, and fixed, Monet, or custom accent colors.
 
@@ -165,8 +169,8 @@ are currently written in Chinese.
 - [Estimation methods and limits](docs/estimation-boundaries.md)
 - [Volume calibration](docs/calibration.md)
 - [Data format and migration](docs/data-format.md)
-- [v0.17.5 build verification](docs/verification.md)
-- [v0.17.5 release notes](docs/releases/v0.17.5.md)
+- [v0.17.6 build verification](docs/verification-v0.17.6.md)
+- [v0.17.6 release notes](docs/releases/v0.17.6.md)
 - [Third-party components and asset licenses](THIRD_PARTY_NOTICES.md)
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 - [Changelog](CHANGELOG.md)

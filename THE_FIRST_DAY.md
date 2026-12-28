@@ -6,7 +6,7 @@
 
 ## 当前快照
 
-- 版本：`0.17.5`（`versionCode 48`），对应的源代码与签名 release APK 已一并归档。
+- 版本：`0.17.6`（`versionCode 49`），对应的源代码与签名 release APK 已一并归档。
 - 平台：Android 12（API 31）及以上；`compileSdk 36`、`targetSdk 35`。
 - 界面：简体中文与 English，跟随 Android 应用语言；固定/莫奈/自定义
   重点色，支持跟随系统、浅色、深色。

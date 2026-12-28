@@ -872,7 +872,10 @@ class TrackingService : Service() {
             // the next app open shows "统计中断" rather than pretending to run.
             val nowWall = System.currentTimeMillis()
             TingkeStore.update(save = false) { s -> closeOpen(s, nowWall) }
-            TingkeStore.persistCurrent()
+            val flushed = TingkeStore.flush(timeoutMs = 500L)
+            if (!flushed) {
+                Log.w(TAG, "state flush did not complete before service teardown")
+            }
             begun = false
             handler.removeCallbacksAndMessages(null)
             unregisterCallbacks()

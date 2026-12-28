@@ -9,10 +9,8 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.TimeUnit
 
 /**
  * Process-wide single source of truth. All state mutations happen on the main
@@ -40,8 +38,11 @@ object TingkeStore {
     private val executor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "tingke-store").apply { isDaemon = true }
     }
-    private val pending = AtomicReference<PersistedState?>(null)
-    private val saving = AtomicBoolean(false)
+    private val saver = SnapshotSaveScheduler(
+        enqueue = { task -> executor.execute(task) },
+        write = { snapshot -> writeAtomic(snapshot) },
+        onResult = { error -> _persistenceError.value = error?.javaClass?.simpleName },
+    )
 
     fun init(context: Context) {
         if (initialized) return
@@ -95,7 +96,7 @@ object TingkeStore {
         return try {
             executor.execute { barrier.countDown() }
             barrier.await(timeoutMs.coerceAtLeast(0L), TimeUnit.MILLISECONDS) &&
-                pending.get() == null && _persistenceError.value == null
+                !saver.hasPending() && _persistenceError.value == null
         } catch (_: Exception) {
             false
         }
@@ -215,39 +216,7 @@ object TingkeStore {
 
     private fun scheduleSave(snapshot: PersistedState) {
         if (!initialized) return
-        pending.set(snapshot)
-        if (saving.compareAndSet(false, true)) {
-            executor.execute { drain() }
-        }
-    }
-
-    private fun drain() {
-        var failedSnapshot: PersistedState? = null
-        try {
-            while (true) {
-                val snapshot = pending.getAndSet(null) ?: break
-                try {
-                    writeAtomic(snapshot)
-                    _persistenceError.value = null
-                } catch (error: Exception) {
-                    // Do not lose the failed snapshot. A newer queued snapshot wins.
-                    pending.compareAndSet(null, snapshot)
-                    _persistenceError.value = error.javaClass.simpleName
-                    failedSnapshot = snapshot
-                    break
-                }
-            }
-        } finally {
-            saving.set(false)
-            // Do not spin on the snapshot that just failed. A newer snapshot that
-            // arrived while the write was in flight must still be attempted.
-            val queued = pending.get()
-            val hasNewerSnapshot = queued != null &&
-                (failedSnapshot == null || queued !== failedSnapshot)
-            if (hasNewerSnapshot && saving.compareAndSet(false, true)) {
-                executor.execute { drain() }
-            }
-        }
+        saver.submit(snapshot)
     }
 
     private fun writeAtomic(snapshot: PersistedState) {

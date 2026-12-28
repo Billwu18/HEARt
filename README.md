@@ -114,7 +114,7 @@ Signed release builds are distributed through
 
 ## Tests
 
-This snapshot contains **33 pure-JVM test classes and 211 test methods**,
+This snapshot contains **34 pure-JVM test classes and 216 test methods**,
 covering the estimation state machine, reminder/break/pause policies,
 duration and volume math, calibration validation, JSON import/export,
 statistics, retention, copy and localization, and theme constraints. Tests do

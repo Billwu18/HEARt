@@ -4,16 +4,25 @@ import java.io.File
 
 /**
  * Loads the newest trustworthy local snapshot and, when needed, restores the primary
- * file from the last known-good backup. The backup is never moved or overwritten here.
+ * file from the last known-good backup or a rollback left by interrupted replacement.
+ * The backup is never moved or overwritten here.
  */
 internal object StateFileRecovery {
 
     fun load(primaryFile: File, backupFile: File): PersistedState {
         readValid(primaryFile)?.let { return it }
 
-        val backupState = readValid(backupFile) ?: return PersistedState()
-        restorePrimaryFromBackup(primaryFile, backupFile)
-        return backupState
+        val candidates = listOf(
+            backupFile to false,
+            File(primaryFile.parentFile, "${primaryFile.name}.rollback") to true,
+            File(backupFile.parentFile, "${backupFile.name}.rollback") to true,
+        )
+        for ((sourceFile, removeSource) in candidates) {
+            val state = readValid(sourceFile) ?: continue
+            restorePrimary(primaryFile, sourceFile, removeSource)
+            return state
+        }
+        return PersistedState()
     }
 
     private fun readValid(file: File): PersistedState? {
@@ -25,13 +34,13 @@ internal object StateFileRecovery {
         }
     }
 
-    private fun restorePrimaryFromBackup(primaryFile: File, backupFile: File) {
+    private fun restorePrimary(primaryFile: File, sourceFile: File, removeSource: Boolean) {
         val directory = primaryFile.parentFile ?: return
         val restoreFile = File(directory, "${primaryFile.name}.restore.tmp")
         val corruptFile = nextCorruptFile(primaryFile)
 
         try {
-            backupFile.copyTo(restoreFile, overwrite = true)
+            sourceFile.copyTo(restoreFile, overwrite = true)
 
             // Keep the damaged primary for diagnosis. If it cannot be moved aside,
             // leave it untouched; the recovered in-memory state is still usable.
@@ -41,8 +50,10 @@ internal object StateFileRecovery {
                 return
             }
 
-            if (!restoreFile.renameTo(primaryFile)) {
-                // The backup remains intact. Try to put the original file back too.
+            if (restoreFile.renameTo(primaryFile)) {
+                if (removeSource) sourceFile.delete()
+            } else {
+                // The recovery source remains intact. Try to put the original file back too.
                 if (hadPrimary && corruptFile.exists()) {
                     corruptFile.renameTo(primaryFile)
                 }

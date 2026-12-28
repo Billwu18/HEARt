@@ -132,4 +132,31 @@ class StateFileRecoveryTest {
         assertTrue(unrelated.exists())
         assertTrue(unrelated2.exists())
     }
+
+    @Test
+    fun interruptedReplacementRecoversFromPrimaryRollback() = withDirectory { directory ->
+        val primary = File(directory, "tingke-state.json")
+        val backup = File(directory, "tingke-state.backup.json")
+        val rollback = File(directory, "tingke-state.json.rollback")
+        val recovered = PersistedState(onboardingSeen = true, weeklyBudgetMinutes = 300)
+        rollback.writeText(StateJson.encode(recovered))
+
+        assertEquals(recovered, StateFileRecovery.load(primary, backup))
+        assertEquals(recovered, StateJson.decode(primary.readText()))
+        assertTrue(!rollback.exists())
+    }
+
+    @Test
+    fun interruptedBackupReplacementRecoversFromBackupRollback() = withDirectory { directory ->
+        val primary = File(directory, "tingke-state.json").apply { writeText("{broken") }
+        val backup = File(directory, "tingke-state.backup.json")
+        val backupRollback = File(directory, "tingke-state.backup.json.rollback")
+        val recovered = PersistedState(onboardingSeen = true, weeklyBudgetMinutes = 420)
+        backupRollback.writeText(StateJson.encode(recovered))
+
+        assertEquals(recovered, StateFileRecovery.load(primary, backup))
+        assertEquals(recovered, StateJson.decode(primary.readText()))
+        assertTrue(!backupRollback.exists())
+        assertTrue(directory.listFiles().orEmpty().any { it.name.startsWith("tingke-state.json.corrupt-") })
+    }
 }

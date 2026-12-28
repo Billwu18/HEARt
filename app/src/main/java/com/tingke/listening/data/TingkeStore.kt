@@ -24,6 +24,13 @@ object TingkeStore {
     private val _state = MutableStateFlow(PersistedState())
     val state: StateFlow<PersistedState> = _state
 
+    /**
+     * Non-null while the latest snapshot could not be persisted. The in-memory
+     * state remains available, but callers should surface this degraded state.
+     */
+    private val _persistenceError = MutableStateFlow<String?>(null)
+    val persistenceError: StateFlow<String?> = _persistenceError
+
     private val executor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "tingke-store").apply { isDaemon = true }
     }
@@ -60,6 +67,12 @@ object TingkeStore {
 
     /** Ask the saver to pick up the latest in-memory state (used after unsaved ticks). */
     fun persistCurrent() {
+        if (!initialized) return
+        scheduleSave(_state.value)
+    }
+
+    /** Explicit retry for a previously failed write, always using the newest state. */
+    fun retryPersistence() {
         if (!initialized) return
         scheduleSave(_state.value)
     }
@@ -184,16 +197,26 @@ object TingkeStore {
     }
 
     private fun drain() {
+        var failed = false
         try {
             while (true) {
                 val snapshot = pending.getAndSet(null) ?: break
-                writeAtomic(snapshot)
+                try {
+                    writeAtomic(snapshot)
+                    _persistenceError.value = null
+                } catch (error: Exception) {
+                    // Do not lose the failed snapshot. A newer queued snapshot wins.
+                    pending.compareAndSet(null, snapshot)
+                    _persistenceError.value = error.javaClass.simpleName
+                    failed = true
+                    break
+                }
             }
-        } catch (_: Exception) {
-            // Disk errors must never crash the UI or the tracker; the in-memory state stays authoritative.
         } finally {
             saving.set(false)
-            if (pending.get() != null && saving.compareAndSet(false, true)) {
+            // Do not immediately spin on a persistent disk error. A later state
+            // update or retryPersistence() will schedule another attempt.
+            if (!failed && pending.get() != null && saving.compareAndSet(false, true)) {
                 executor.execute { drain() }
             }
         }

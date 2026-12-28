@@ -21,21 +21,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      # This repository uses Git's SHA-256 object format, which the runner's
-      # SHA-1 initialized checkout cannot fetch. Download the source archive
-      # instead; Gradle does not require a .git directory for these checks.
+      # Git checkout is currently incompatible with this repository's
+      # SHA-256 object format. The codeload archive is sufficient for Gradle.
       - name: Download source archive
         env:
-          SOURCE_REF: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           curl --fail --location --retry 3 \
-            "https://codeload.github.com/${GITHUB_REPOSITORY}/zip/refs/heads/${SOURCE_REF}" \
+            "https://codeload.github.com/${GITHUB_REPOSITORY}/zip/${SOURCE_SHA}" \
             --output source.zip
-          unzip -q source.zip
-          source_dir="$(find . -maxdepth 1 -type d -name '${GITHUB_REPOSITORY#*/}-*' -print -quit)"
-          test -n "$source_dir"
-          cp -a "$source_dir"/. .
-          rm -rf "$source_dir" source.zip
+          mkdir source
+          unzip -q source.zip -d source
+          shopt -s dotglob
+          entries=(source/*/*)
+          test "${#entries[@]}" -gt 0
+          cp -a "${entries[@]}" .
+          rm -rf source source.zip
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4

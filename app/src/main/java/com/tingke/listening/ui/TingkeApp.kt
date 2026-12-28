@@ -199,6 +199,7 @@ private data class SnackbarMessage(
 fun TingkeApp() {
     val context = LocalContext.current
     val state by TingkeStore.state.collectAsStateWithLifecycle()
+    val persistenceError by TingkeStore.persistenceError.collectAsStateWithLifecycle()
     val runtimeStatus by TrackingRuntime.status.collectAsStateWithLifecycle()
     val invitePending by TrackingRuntime.invitePending.collectAsStateWithLifecycle()
     val breakRemainingSec by TrackingRuntime.breakRemainingSec.collectAsStateWithLifecycle()
@@ -458,6 +459,28 @@ fun TingkeApp() {
             Box(Modifier.fillMaxSize().padding(innerPadding)) {
                 Column(Modifier.fillMaxSize()) {
                     BrandBar(tab = tab)
+                    if (persistenceError != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    I18n.translate("本机记录暂未成功保存。请保持应用开启并重试。"),
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = { TingkeStore.retryPersistence() }) {
+                                    Text(I18n.translate("重试"))
+                                }
+                            }
+                        }
+                    }
                     AnimatedContent(
                         targetState = tab,
                         modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),

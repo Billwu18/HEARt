@@ -4,6 +4,10 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
@@ -244,23 +248,78 @@ object TingkeStore {
 
     private fun writeAtomic(snapshot: PersistedState) {
         if (!initialized) return
-        val dir = stateFile.parentFile ?: return
-        val tmp = File(dir, "tingke-state.tmp")
-        tmp.writeText(StateJson.encode(snapshot))
-        if (stateFile.exists()) {
-            try {
-                stateFile.copyTo(backupFile, overwrite = true)
-            } catch (_: Exception) {
-                // Best-effort safety copy only.
+        val directory = stateFile.parentFile ?: error("State directory is unavailable")
+        val encoded = StateJson.encode(snapshot)
+        val stagedPrimary = File(directory, "${stateFile.name}.tmp")
+        val stagedBackup = File(directory, "${backupFile.name}.tmp")
+
+        writeSynced(stagedPrimary, encoded)
+
+        try {
+            // Preserve the previous primary as backup before replacing it. If
+            // staging the backup fails, abort without touching the primary.
+            if (stateFile.isFile) {
+                copySynced(stateFile, stagedBackup)
+                replaceFile(stagedBackup, backupFile)
             }
+            replaceFile(stagedPrimary, stateFile)
+        } finally {
+            stagedPrimary.delete()
+            stagedBackup.delete()
         }
-        if (!tmp.renameTo(stateFile)) {
-            // Windows-like replacement semantics are not guaranteed for rename over an existing file.
-            stateFile.delete()
-            if (!tmp.renameTo(stateFile)) {
-                tmp.copyTo(stateFile, overwrite = true)
-                tmp.delete()
+    }
+
+    private fun writeSynced(file: File, content: String) {
+        FileOutputStream(file, false).use { stream ->
+            stream.write(content.toByteArray(Charsets.UTF_8))
+            stream.flush()
+            stream.fd.sync()
+        }
+    }
+
+    private fun copySynced(source: File, destination: File) {
+        FileOutputStream(destination, false).use { output ->
+            source.inputStream().use { input -> input.copyTo(output) }
+            output.flush()
+            output.fd.sync()
+        }
+    }
+
+    /**
+     * Prefer an atomic same-directory replacement. On filesystems that do not
+     * support it, move the old target aside and restore it if promotion fails.
+     * Never delete the only known-good copy before the staged file is ready.
+     */
+    private fun replaceFile(staged: File, target: File) {
+        try {
+            Files.move(
+                staged.toPath(),
+                target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+            return
+        } catch (_: AtomicMoveNotSupportedException) {
+            // Fall through to the rollback-based same-directory rename path.
+        }
+
+        val rollback = File(target.parentFile, "${target.name}.rollback")
+        if (rollback.exists() && !rollback.delete()) {
+            error("Cannot clear stale rollback file for ${target.name}")
+        }
+        val hadTarget = target.exists()
+        if (hadTarget && !target.renameTo(rollback)) {
+            error("Cannot stage existing ${target.name} for replacement")
+        }
+        if (!staged.renameTo(target)) {
+            if (hadTarget && !rollback.renameTo(target)) {
+                error("Replacement failed and previous ${target.name} could not be restored")
             }
+            error("Cannot promote staged file to ${target.name}")
+        }
+        if (hadTarget && !rollback.delete()) {
+            // The new target is valid; a stale rollback copy is harmless and
+            // preferable to risking the successfully replaced primary.
         }
     }
 }

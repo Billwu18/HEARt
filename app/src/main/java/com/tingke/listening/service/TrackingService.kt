@@ -74,7 +74,8 @@ class TrackingService : Service() {
     private lateinit var audioManager: AudioManager
 
     private var begun = false
-    private var callbacksRegistered = false
+    private var deviceCallbackRegistered = false
+    private var playbackCallbackRegistered = false
     /** v0.12.0: held only while COUNTING, released on any other state, teardown and destroy. */
     private var countingWakeLock: PowerManager.WakeLock? = null
 
@@ -268,27 +269,43 @@ class TrackingService : Service() {
     }
 
     private fun registerCallbacks() {
-        if (callbacksRegistered) return
-        try {
-            audioManager.registerAudioDeviceCallback(deviceCallback, handler)
-            audioManager.registerAudioPlaybackCallback(playbackCallback, handler)
-            callbacksRegistered = true
-        } catch (_: Exception) {
-            callbacksRegistered = false
+        if (!deviceCallbackRegistered) {
+            deviceCallbackRegistered = try {
+                audioManager.registerAudioDeviceCallback(deviceCallback, handler)
+                true
+            } catch (e: Exception) {
+                Log.w(TAG, "audio device callback registration failed: ${e.javaClass.simpleName}")
+                false
+            }
+        }
+        if (!playbackCallbackRegistered) {
+            playbackCallbackRegistered = try {
+                audioManager.registerAudioPlaybackCallback(playbackCallback, handler)
+                true
+            } catch (e: Exception) {
+                Log.w(TAG, "audio playback callback registration failed: ${e.javaClass.simpleName}")
+                false
+            }
         }
     }
 
     private fun unregisterCallbacks() {
-        if (!callbacksRegistered) return
-        try {
-            audioManager.unregisterAudioDeviceCallback(deviceCallback)
-        } catch (_: Exception) {
+        if (deviceCallbackRegistered) {
+            try {
+                audioManager.unregisterAudioDeviceCallback(deviceCallback)
+            } catch (_: Exception) {
+            } finally {
+                deviceCallbackRegistered = false
+            }
         }
-        try {
-            audioManager.unregisterAudioPlaybackCallback(playbackCallback)
-        } catch (_: Exception) {
+        if (playbackCallbackRegistered) {
+            try {
+                audioManager.unregisterAudioPlaybackCallback(playbackCallback)
+            } catch (_: Exception) {
+            } finally {
+                playbackCallbackRegistered = false
+            }
         }
-        callbacksRegistered = false
     }
 
     /**

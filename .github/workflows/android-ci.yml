@@ -21,10 +21,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-        with:
-          ref: audit/hardening-2026-12
+      # This repository uses Git's SHA-256 object format, which the runner's
+      # SHA-1 initialized checkout cannot fetch. Download the source archive
+      # instead; Gradle does not require a .git directory for these checks.
+      - name: Download source archive
+        env:
+          SOURCE_REF: ${{ github.event.pull_request.head.ref || github.ref_name }}
+        run: |
+          curl --fail --location --retry 3 \
+            "https://codeload.github.com/${GITHUB_REPOSITORY}/zip/refs/heads/${SOURCE_REF}" \
+            --output source.zip
+          unzip -q source.zip
+          source_dir="$(find . -maxdepth 1 -type d -name '${GITHUB_REPOSITORY#*/}-*' -print -quit)"
+          test -n "$source_dir"
+          cp -a "$source_dir"/. .
+          rm -rf "$source_dir" source.zip
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4

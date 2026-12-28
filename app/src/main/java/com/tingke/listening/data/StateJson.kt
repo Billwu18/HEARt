@@ -43,7 +43,8 @@ object StateJson {
 
     fun decode(text: String): PersistedState? = try {
         val root = JSONObject(text)
-        val sessions = decodeSessions(root.optJSONArray("sessions")) ?: return null
+        val sessions = decodeSessions(root.optJSONArray("sessions"))
+            ?: throw IllegalArgumentException("Malformed sessions array")
         val days = decodeDays(root.optJSONObject("days"))
         val breaks = decodeBreaks(root.optJSONArray("breaks"))
         val sessionIds = sessions.mapTo(HashSet()) { it.id }

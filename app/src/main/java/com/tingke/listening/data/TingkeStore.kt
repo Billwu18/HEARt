@@ -4,6 +4,8 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -75,6 +77,24 @@ object TingkeStore {
     fun retryPersistence() {
         if (!initialized) return
         scheduleSave(_state.value)
+    }
+
+    /**
+     * Best-effort bounded flush for service teardown. The single-thread executor
+     * orders this barrier after any already scheduled drain. It never blocks
+     * indefinitely; false means data is still pending or the last write failed.
+     */
+    fun flush(timeoutMs: Long = 500L): Boolean {
+        if (!initialized) return true
+        scheduleSave(_state.value)
+        val barrier = CountDownLatch(1)
+        return try {
+            executor.execute { barrier.countDown() }
+            barrier.await(timeoutMs.coerceAtLeast(0L), TimeUnit.MILLISECONDS) &&
+                pending.get() == null && _persistenceError.value == null
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun applyImport(payload: ImportPayload) {

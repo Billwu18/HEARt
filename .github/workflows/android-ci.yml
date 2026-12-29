@@ -83,6 +83,9 @@ jobs:
     name: Android instrumentation (API 35 emulator)
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    env:
+      # GitHub-hosted Linux runners do not expose KVM; explicitly allow QEMU TCG.
+      ANDROID_I_WANT_MY_TCG: "yes"
     steps:
       - name: Download source archive
         env:

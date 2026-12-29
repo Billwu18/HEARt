@@ -15,12 +15,14 @@ class EstimatorTest {
         competing: Boolean = false,
         confirmed: Boolean = true,
         anyConfig: Boolean = true,
+        communication: Boolean = false,
     ) = AudioObservation(
         headphoneKinds = kinds,
         hasCompetingExternalOutput = competing,
         musicActive = media,
         mediaUsageConfirmed = confirmed,
         anyPlaybackConfig = anyConfig,
+        inCommunicationMode = communication,
     )
 
     @Test
@@ -60,6 +62,17 @@ class EstimatorTest {
         )
         assertEquals(EstimateStatus.COUNTING, status)
         assertEquals(2, streak)
+    }
+
+    @Test
+    fun communicationModeNeverCountsEvenWhenMediaAndHeadphoneSignalsArePositive() {
+        val result = Estimator.nextStatus(
+            EstimateStatus.COUNTING,
+            obs(communication = true),
+            positiveStreak = 8,
+        )
+        assertEquals(EstimateStatus.AMBIGUOUS, result.first)
+        assertEquals(0, result.second)
     }
 
     @Test

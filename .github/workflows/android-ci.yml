@@ -79,3 +79,40 @@ jobs:
 
       - name: Assemble release APK
         run: ./gradlew --no-daemon assembleRelease
+  instrumentation:
+    name: Android instrumentation (API 35 emulator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Download source archive
+        env:
+          SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 "https://codeload.github.com/${SOURCE_REPO}/zip/${SOURCE_SHA}" --output source.zip
+          mkdir source
+          unzip -q source.zip -d source
+          mapfile -t archive_entries < <(find source -mindepth 1 -maxdepth 1 -print)
+          if [ "${#archive_entries[@]}" -ne 1 ] || [ ! -d "${archive_entries[0]}" ]; then
+            echo "::error::Expected exactly one top-level source directory"
+            exit 1
+          fi
+          cp -a "${archive_entries[0]}/." .
+          chmod +x ./gradlew
+          rm -rf source source.zip
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Run Android instrumentation tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          script: ./gradlew --no-daemon connectedDebugAndroidTest

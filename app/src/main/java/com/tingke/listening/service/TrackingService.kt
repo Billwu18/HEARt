@@ -49,6 +49,8 @@ import com.tingke.listening.data.MIN_LIVE_UPDATE_THRESHOLD_MINUTES
 import com.tingke.listening.data.PersistedState
 import com.tingke.listening.data.PauseInvitePolicy
 import com.tingke.listening.data.TingkeStore
+import com.tingke.listening.data.AudioRouteClassifier
+import com.tingke.listening.data.TrackingResumePolicy
 import com.tingke.listening.data.TingkeTime
 import java.time.ZoneId
 import java.util.UUID
@@ -74,8 +76,6 @@ class TrackingService : Service() {
     private lateinit var audioManager: AudioManager
 
     private var begun = false
-    private var deviceCallbackRegistered = false
-    private var playbackCallbackRegistered = false
     /** v0.12.0: held only while COUNTING, released on any other state, teardown and destroy. */
     private var countingWakeLock: PowerManager.WakeLock? = null
 
@@ -120,6 +120,19 @@ class TrackingService : Service() {
 
     private val tickRunnable = Runnable { tick() }
 
+    private val deviceCallbackRegistration by lazy {
+        IdempotentCallbackRegistration(
+            registerAction = { audioManager.registerAudioDeviceCallback(deviceCallback, handler) },
+            unregisterAction = { audioManager.unregisterAudioDeviceCallback(deviceCallback) },
+        )
+    }
+    private val playbackCallbackRegistration by lazy {
+        IdempotentCallbackRegistration(
+            registerAction = { audioManager.registerAudioPlaybackCallback(playbackCallback, handler) },
+            unregisterAction = { audioManager.unregisterAudioPlaybackCallback(playbackCallback) },
+        )
+    }
+
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
             nudge()
@@ -150,7 +163,7 @@ class TrackingService : Service() {
             // if tracking was supposed to be active (never an explicit pause). A stale open
             // session is closed at the last persisted observation by begin(), never back-filled.
             if (!begun) {
-                if (canResumeAfterSystemKill()) begin() else { stopSelf(); return START_NOT_STICKY }
+                if (canResumeAfterSystemKill()) begin(clearManualPause = false) else { stopSelf(); return START_NOT_STICKY }
             }
             return if (begun) START_STICKY else START_NOT_STICKY
         }
@@ -162,7 +175,13 @@ class TrackingService : Service() {
                         stopSelf()
                         return START_NOT_STICKY
                     }
-                    begin()
+                    begin(clearManualPause = true)
+                }
+            }
+
+            ACTION_SYSTEM_RESUME -> {
+                if (!begun) {
+                    if (canResumeAfterSystemKill(intent?.getBooleanExtra(EXTRA_REQUIRE_BOOT_OPT_IN, false) ?: false)) begin(clearManualPause = false) else stopSelf()
                 }
             }
 
@@ -206,9 +225,11 @@ class TrackingService : Service() {
         if (begun) tick()
     }
 
-    private fun begin() {
-        // A service start is always an explicit user "start / continue".
-        TingkeStore.update(save = false) { if (it.statsPaused) it.copy(statsPaused = false) else it }
+    private fun begin(clearManualPause: Boolean) {
+        // Only explicit user start may clear manual pause. Automatic recovery preserves intent.
+        if (clearManualPause) {
+            TingkeStore.update(save = false) { if (it.statsPaused) it.copy(statsPaused = false) else it }
+        }
 
         // Close any stale open session from a previous process generation at
         // the last persisted observation; never back-fill the unseen gap.
@@ -257,9 +278,8 @@ class TrackingService : Service() {
     }
 
     /** A sticky restart is allowed only for an already-active, explicitly-enabled tracker. */
-    private fun canResumeAfterSystemKill(): Boolean {
-        val snapshot = TingkeStore.state.value
-        return snapshot.trackingEnabled && !snapshot.statsPaused && notificationsVisible()
+    private fun canResumeAfterSystemKill(requireBootOptIn: Boolean = false): Boolean {
+        return TrackingResumePolicy.canResume(TingkeStore.state.value, notificationsVisible(), requireBootOptIn)
     }
 
     private fun promoteToForeground() {
@@ -272,43 +292,13 @@ class TrackingService : Service() {
     }
 
     private fun registerCallbacks() {
-        if (!deviceCallbackRegistered) {
-            deviceCallbackRegistered = try {
-                audioManager.registerAudioDeviceCallback(deviceCallback, handler)
-                true
-            } catch (e: Exception) {
-                Log.w(TAG, "audio device callback registration failed: ${e.javaClass.simpleName}")
-                false
-            }
-        }
-        if (!playbackCallbackRegistered) {
-            playbackCallbackRegistered = try {
-                audioManager.registerAudioPlaybackCallback(playbackCallback, handler)
-                true
-            } catch (e: Exception) {
-                Log.w(TAG, "audio playback callback registration failed: ${e.javaClass.simpleName}")
-                false
-            }
-        }
+        if (!deviceCallbackRegistration.register()) Log.w(TAG, "audio device callback registration failed")
+        if (!playbackCallbackRegistration.register()) Log.w(TAG, "audio playback callback registration failed")
     }
 
     private fun unregisterCallbacks() {
-        if (deviceCallbackRegistered) {
-            try {
-                audioManager.unregisterAudioDeviceCallback(deviceCallback)
-            } catch (_: Exception) {
-            } finally {
-                deviceCallbackRegistered = false
-            }
-        }
-        if (playbackCallbackRegistered) {
-            try {
-                audioManager.unregisterAudioPlaybackCallback(playbackCallback)
-            } catch (_: Exception) {
-            } finally {
-                playbackCallbackRegistered = false
-            }
-        }
+        deviceCallbackRegistration.unregister()
+        playbackCallbackRegistration.unregister()
     }
 
     /**
@@ -632,51 +622,19 @@ class TrackingService : Service() {
     }
 
     private fun readObservation(): AudioObservation {
-        val devices: List<AudioDeviceInfo> = try {
+        val devices = try {
             audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
-        } catch (_: Exception) {
-            emptyList()
+        } catch (_: Exception) { emptyList() }
+        val route = AudioRouteClassifier.classify(devices.map { it.type })
+        val singleHeadphoneName = route.uniqueHeadphoneType?.let { type ->
+            val device = devices.firstOrNull { it.type == type }
+            val kind = route.headphoneKinds.singleOrNull()
+            if (device != null && kind != null) productNameFor(device, kind) else null
         }
-
-        val kinds = ArrayList<HeadphoneKind>()
-        var singleHeadphoneName: String? = null
-        var competing = false
-        for (device in devices) {
-            val kind = when (device.type) {
-                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET -> HeadphoneKind.BLUETOOTH
-                AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> HeadphoneKind.WIRED
-                AudioDeviceInfo.TYPE_USB_HEADSET -> HeadphoneKind.USB
-                AudioDeviceInfo.TYPE_HEARING_AID -> HeadphoneKind.HEARING_AID
-                else -> null
-            }
-            if (kind != null) {
-                kinds.add(kind)
-                if (kinds.size == 1) singleHeadphoneName = productNameFor(device, kind)
-            } else {
-                when (device.type) {
-                    // Other external outputs make the route ambiguous, never silently counted.
-                    AudioDeviceInfo.TYPE_HDMI,
-                    AudioDeviceInfo.TYPE_HDMI_ARC,
-                    AudioDeviceInfo.TYPE_HDMI_EARC,
-                    AudioDeviceInfo.TYPE_LINE_ANALOG,
-                    AudioDeviceInfo.TYPE_LINE_DIGITAL,
-                    AudioDeviceInfo.TYPE_AUX_LINE,
-                    AudioDeviceInfo.TYPE_BLE_SPEAKER,
-                    AudioDeviceInfo.TYPE_USB_DEVICE,
-                    AudioDeviceInfo.TYPE_USB_ACCESSORY,
-                    AudioDeviceInfo.TYPE_DOCK,
-                    AudioDeviceInfo.TYPE_DOCK_ANALOG -> competing = true
-                    else -> Unit
-                }
-            }
-        }
-
-        val musicActive = try {
-            audioManager.isMusicActive
-        } catch (_: Exception) {
-            false
-        }
-
+        val musicActive = try { audioManager.isMusicActive } catch (_: Exception) { false }
+        val inCommunicationMode = try {
+            PauseInvitePolicy.isInCommunicationMode(audioManager.mode)
+        } catch (_: Exception) { false }
         var mediaUsageConfirmed = false
         var anyPlaybackConfig = false
         try {
@@ -690,15 +648,15 @@ class TrackingService : Service() {
             anyPlaybackConfig = false
             mediaUsageConfirmed = false
         }
-
         return CalibrationToneGate.effective(
             AudioObservation(
-                headphoneKinds = kinds,
-                hasCompetingExternalOutput = competing,
+                headphoneKinds = route.headphoneKinds,
+                hasCompetingExternalOutput = route.hasCompetingExternalOutput,
                 musicActive = musicActive,
                 mediaUsageConfirmed = mediaUsageConfirmed,
                 anyPlaybackConfig = anyPlaybackConfig,
-                headphoneName = if (kinds.size == 1 && !competing) singleHeadphoneName else null,
+                inCommunicationMode = inCommunicationMode,
+                headphoneName = singleHeadphoneName,
             )
         )
     }
@@ -737,48 +695,10 @@ class TrackingService : Service() {
 
     /** Exactly one headphone output and no competing external output, else null. */
     private fun readUniqueHeadphoneDeviceType(): Int? = try {
-        val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        var headphoneCount = 0
-        var headphoneType: Int? = null
-        var competing = false
-        for (device in devices) {
-            val type = device.type
-            if (isHeadphoneType(type)) {
-                headphoneCount += 1
-                if (headphoneCount == 1) headphoneType = type
-            } else if (isCompetingOutputType(type)) {
-                competing = true
-            }
-        }
-        if (headphoneCount == 1 && !competing) headphoneType else null
-    } catch (_: Exception) {
-        null
-    }
-
-    private fun isHeadphoneType(type: Int): Boolean = when (type) {
-        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-        AudioDeviceInfo.TYPE_BLE_HEADSET,
-        AudioDeviceInfo.TYPE_WIRED_HEADSET,
-        AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-        AudioDeviceInfo.TYPE_USB_HEADSET,
-        AudioDeviceInfo.TYPE_HEARING_AID -> true
-        else -> false
-    }
-
-    private fun isCompetingOutputType(type: Int): Boolean = when (type) {
-        AudioDeviceInfo.TYPE_HDMI,
-        AudioDeviceInfo.TYPE_HDMI_ARC,
-        AudioDeviceInfo.TYPE_HDMI_EARC,
-        AudioDeviceInfo.TYPE_LINE_ANALOG,
-        AudioDeviceInfo.TYPE_LINE_DIGITAL,
-        AudioDeviceInfo.TYPE_AUX_LINE,
-        AudioDeviceInfo.TYPE_BLE_SPEAKER,
-        AudioDeviceInfo.TYPE_USB_DEVICE,
-        AudioDeviceInfo.TYPE_USB_ACCESSORY,
-        AudioDeviceInfo.TYPE_DOCK,
-        AudioDeviceInfo.TYPE_DOCK_ANALOG -> true
-        else -> false
-    }
+        AudioRouteClassifier.classify(
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type },
+        ).uniqueHeadphoneType
+    } catch (_: Exception) { null }
 
     /**
      * Add the counted interval to the open session's per-step histogram when the
@@ -1351,6 +1271,8 @@ class TrackingService : Service() {
         private const val TAG = "TingkeTracker"
 
         const val ACTION_START = "com.tingke.listening.action.START"
+        const val ACTION_SYSTEM_RESUME = "com.tingke.listening.action.SYSTEM_RESUME"
+        const val EXTRA_REQUIRE_BOOT_OPT_IN = "com.tingke.listening.extra.REQUIRE_BOOT_OPT_IN"
         const val ACTION_PAUSE = "com.tingke.listening.action.PAUSE"
         const val ACTION_DISMISS_INVITE = "com.tingke.listening.action.DISMISS_INVITE"
         const val ACTION_START_BREAK = "com.tingke.listening.action.START_BREAK"
@@ -1375,6 +1297,14 @@ class TrackingService : Service() {
         /** Explicit user action: start or continue statistics (starts the foreground service). */
         fun start(context: Context) {
             val intent = Intent(context, TrackingService::class.java).setAction(ACTION_START)
+            context.startForegroundService(intent)
+        }
+
+        /** System/device recovery: service rechecks persisted intent and never clears manual pause. */
+        fun resumeIfAllowed(context: Context, requireBootOptIn: Boolean = false) {
+            val intent = Intent(context, TrackingService::class.java)
+                .setAction(ACTION_SYSTEM_RESUME)
+                .putExtra(EXTRA_REQUIRE_BOOT_OPT_IN, requireBootOptIn)
             context.startForegroundService(intent)
         }
 

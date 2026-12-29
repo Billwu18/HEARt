@@ -111,3 +111,9 @@ flowchart TB
 服务的一秒心跳仍是正常采样节奏；750 ms 下限只用于阻止短时间内的
 重复/突发回调绕过双样本确认。真实设备路由切换、OEM 进程回收与重启
 仍需 Android instrumentation/实体设备验证，本节和 JVM 测试不替代这些验证。
+
+
+自动恢复使用独立的 `ACTION_SYSTEM_RESUME`，与用户显式启动区分。BootReceiver
+和蓝牙连接接收器只提交恢复请求；Service 再次检查 `trackingEnabled`、
+`statsPaused` 和通知可见性，自动路径绝不清除 `statsPaused`，避免延迟回调
+覆盖用户手动暂停。

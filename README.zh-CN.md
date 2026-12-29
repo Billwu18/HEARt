@@ -140,6 +140,7 @@ flowchart LR
 - [估算方法与边界](docs/estimation-boundaries.md)
 - [音量校准说明](docs/calibration.md)
 - [数据格式与迁移](docs/data-format.md)
+- [时间与会话记账约定](docs/timekeeping.md)
 - [v0.17.6 的构建验证](docs/verification-v0.17.6.md)
 - [v0.17.6 发布说明](docs/releases/v0.17.6.md)
 - [第三方组件与素材许可](THIRD_PARTY_NOTICES.md)

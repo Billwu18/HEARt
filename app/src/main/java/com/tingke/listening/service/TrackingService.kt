@@ -36,6 +36,7 @@ import com.tingke.listening.data.ContinuousReminderPolicy
 import com.tingke.listening.data.DayRecord
 import com.tingke.listening.data.EstimateStatus
 import com.tingke.listening.data.Estimator
+import com.tingke.listening.data.ElapsedTimePolicy
 import com.tingke.listening.data.HeadphoneKind
 import com.tingke.listening.data.I18n
 import com.tingke.listening.data.ListeningSession
@@ -333,8 +334,7 @@ class TrackingService : Service() {
             return
         }
 
-        var delta = nowMono - lastTickMono
-        if (delta < 0L || delta > MAX_DELTA_MS) delta = 0L
+        val delta = ElapsedTimePolicy.deltaOrZero(lastTickMono, nowMono, MAX_DELTA_MS)
         val prevStatus = lastStatus
         val todayKey = TingkeTime.dayKey(nowWall, zone)
         val mediaVolumeSample = readMediaVolumeSample()

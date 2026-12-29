@@ -10,7 +10,10 @@ import java.io.File
 internal object StateFileRecovery {
 
     fun load(primaryFile: File, backupFile: File): PersistedState {
-        readValid(primaryFile)?.let { return it }
+        readValid(primaryFile)?.let {
+            DiagnosticsLog.event("state", "primary_valid")
+            return it
+        }
 
         val candidates = listOf(
             backupFile to false,
@@ -19,9 +22,16 @@ internal object StateFileRecovery {
         )
         for ((sourceFile, removeSource) in candidates) {
             val state = readValid(sourceFile) ?: continue
+            val source = when {
+                sourceFile == backupFile -> "backup"
+                sourceFile.name == "${primaryFile.name}.rollback" -> "primary_rollback"
+                else -> "backup_rollback"
+            }
             restorePrimary(primaryFile, sourceFile, removeSource)
+            DiagnosticsLog.event("state", "recovered", "source=$source sessions=${state.sessions.size}")
             return state
         }
+        DiagnosticsLog.event("state", "no_valid_snapshot")
         return PersistedState()
     }
 
@@ -47,6 +57,7 @@ internal object StateFileRecovery {
             val hadPrimary = primaryFile.exists()
             if (hadPrimary && !primaryFile.renameTo(corruptFile)) {
                 restoreFile.delete()
+                DiagnosticsLog.event("state", "recovery_restore_deferred", "primary_rename_failed")
                 return
             }
 
@@ -54,12 +65,14 @@ internal object StateFileRecovery {
                 if (removeSource) sourceFile.delete()
             } else {
                 // The recovery source remains intact. Try to put the original file back too.
+                DiagnosticsLog.event("state", "recovery_restore_failed", "promote_failed")
                 if (hadPrimary && corruptFile.exists()) {
                     corruptFile.renameTo(primaryFile)
                 }
                 restoreFile.delete()
             }
         } catch (_: Exception) {
+            DiagnosticsLog.event("state", "recovery_restore_failed", "exception")
             restoreFile.delete()
             if (corruptFile.exists() && !primaryFile.exists()) {
                 corruptFile.renameTo(primaryFile)

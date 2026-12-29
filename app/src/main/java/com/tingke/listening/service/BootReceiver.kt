@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.tingke.listening.data.AutoStartPolicy
+import com.tingke.listening.data.DiagnosticsLog
 import com.tingke.listening.data.TingkeStore
 
 /**
@@ -29,6 +30,7 @@ class BootReceiver : BroadcastReceiver() {
         val action = intent?.action ?: return
         if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) return
 
+        DiagnosticsLog.event("boot", "received", action.substringAfterLast('.'))
         val app = context.applicationContext
         TingkeStore.init(app)
         val state = TingkeStore.state.value
@@ -38,13 +40,22 @@ class BootReceiver : BroadcastReceiver() {
 
         val notificationsVisible = ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED && NotificationManagerCompat.from(app).areNotificationsEnabled()
-        if (!AutoStartPolicy.shouldAutoStart(state, notificationsVisible)) return
+        if (!AutoStartPolicy.shouldAutoStart(state, notificationsVisible)) {
+            DiagnosticsLog.event(
+                "boot",
+                "auto_start_skipped",
+                "tracking=${state.trackingEnabled} paused=${state.statsPaused} notifications=$notificationsVisible",
+            )
+            return
+        }
 
         try {
             TrackingService.resumeIfAllowed(app, requireBootOptIn = true)
+            DiagnosticsLog.event("boot", "auto_start_requested", "requireBootOptIn=true")
             Log.i(TAG, "auto-resume requested after $action")
         } catch (e: Exception) {
             // Typical case: background FGS start not allowed on this OEM/ROM build.
+            DiagnosticsLog.event("boot", "auto_start_failed", e.javaClass.simpleName)
             Log.w(TAG, "auto-resume not allowed: ${e.javaClass.simpleName}")
         }
     }

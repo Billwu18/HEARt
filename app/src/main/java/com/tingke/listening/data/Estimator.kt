@@ -19,6 +19,8 @@ data class AudioObservation(
      * isMusicActive is still true; that is not a negative playback reading.
      */
     val anyPlaybackConfig: Boolean = true,
+    /** A call/voice-communication mode makes playback attribution unreliable. */
+    val inCommunicationMode: Boolean = false,
     /**
      * Product name of the single headphone route, only when the user enabled name capture
      * (and, for Bluetooth, granted the Nearby devices / BLUETOOTH_CONNECT permission).
@@ -50,15 +52,21 @@ object Estimator {
         observation: AudioObservation,
         positiveStreak: Int,
         userPaused: Boolean = false,
+        positiveSampleEligible: Boolean = true,
     ): Pair<EstimateStatus, Int> {
         if (userPaused) return EstimateStatus.USER_PAUSED to 0
+
+        if (observation.inCommunicationMode) return EstimateStatus.AMBIGUOUS to 0
 
         if (observation.musicActive) {
             // If the system listed configurations, at least one must be media/game usage.
             // An empty list during a track transition is not negative: isMusicActive still leads.
             val mediaUsageOk = observation.mediaUsageConfirmed || !observation.anyPlaybackConfig
             return if (observation.hasUniqueHeadphoneRoute && mediaUsageOk) {
-                val streak = positiveStreak + 1
+                // Callback-triggered observations may arrive back-to-back. They can
+                // refresh the state immediately, but must not satisfy the two-sample
+                // confirmation unless the caller confirms enough monotonic time elapsed.
+                val streak = if (positiveSampleEligible) positiveStreak + 1 else positiveStreak
                 val status = if (previous == EstimateStatus.COUNTING || streak >= 2) {
                     EstimateStatus.COUNTING
                 } else {

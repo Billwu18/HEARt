@@ -67,7 +67,7 @@ class HeadsetConnectReceiver : BroadcastReceiver() {
         if (HeadsetPromptPolicy.canSilentlyResume(snapshot, notifications, canReadBluetooth)) {
             if (TrackingRuntime.status.value == null) {
                 try {
-                    TrackingService.start(app)
+                    TrackingService.resumeIfAllowed(app)
                 } catch (e: Exception) {
                     Log.w(TAG, "silent resume not allowed: ${e.javaClass.simpleName}")
                     if (snapshot.headsetPromptEnabled && HeadsetPromptGate.claimPromptSlot(app)) {

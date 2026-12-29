@@ -15,12 +15,14 @@ class EstimatorTest {
         competing: Boolean = false,
         confirmed: Boolean = true,
         anyConfig: Boolean = true,
+        communication: Boolean = false,
     ) = AudioObservation(
         headphoneKinds = kinds,
         hasCompetingExternalOutput = competing,
         musicActive = media,
         mediaUsageConfirmed = confirmed,
         anyPlaybackConfig = anyConfig,
+        inCommunicationMode = communication,
     )
 
     @Test
@@ -32,6 +34,45 @@ class EstimatorTest {
         val (secondStatus, secondStreak) = Estimator.nextStatus(firstStatus, obs(), firstStreak)
         assertEquals(EstimateStatus.COUNTING, secondStatus)
         assertEquals(2, secondStreak)
+    }
+
+    @Test
+    fun duplicatePositiveCallbackCannotSatisfySecondSampleConfirmation() {
+        val (firstStatus, firstStreak) = Estimator.nextStatus(null, obs(), 0)
+        assertEquals(EstimateStatus.IDLE_HEADPHONES, firstStatus)
+        assertEquals(1, firstStreak)
+
+        val (duplicateStatus, duplicateStreak) = Estimator.nextStatus(
+            firstStatus, obs(), firstStreak, positiveSampleEligible = false,
+        )
+        assertEquals(EstimateStatus.IDLE_HEADPHONES, duplicateStatus)
+        assertEquals(1, duplicateStreak)
+
+        val (confirmedStatus, confirmedStreak) = Estimator.nextStatus(
+            duplicateStatus, obs(), duplicateStreak, positiveSampleEligible = true,
+        )
+        assertEquals(EstimateStatus.COUNTING, confirmedStatus)
+        assertEquals(2, confirmedStreak)
+    }
+
+    @Test
+    fun ineligiblePositiveRefreshDoesNotInterruptAnExistingCountedState() {
+        val (status, streak) = Estimator.nextStatus(
+            EstimateStatus.COUNTING, obs(), 2, positiveSampleEligible = false,
+        )
+        assertEquals(EstimateStatus.COUNTING, status)
+        assertEquals(2, streak)
+    }
+
+    @Test
+    fun communicationModeNeverCountsEvenWhenMediaAndHeadphoneSignalsArePositive() {
+        val result = Estimator.nextStatus(
+            EstimateStatus.COUNTING,
+            obs(communication = true),
+            positiveStreak = 8,
+        )
+        assertEquals(EstimateStatus.AMBIGUOUS, result.first)
+        assertEquals(0, result.second)
     }
 
     @Test

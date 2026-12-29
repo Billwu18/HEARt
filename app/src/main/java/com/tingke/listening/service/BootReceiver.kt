@@ -41,7 +41,7 @@ class BootReceiver : BroadcastReceiver() {
         if (!AutoStartPolicy.shouldAutoStart(state, notificationsVisible)) return
 
         try {
-            TrackingService.start(app)
+            TrackingService.resumeIfAllowed(app, requireBootOptIn = true)
             Log.i(TAG, "auto-resume requested after $action")
         } catch (e: Exception) {
             // Typical case: background FGS start not allowed on this OEM/ROM build.

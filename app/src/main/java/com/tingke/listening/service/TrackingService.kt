@@ -163,7 +163,7 @@ class TrackingService : Service() {
             // if tracking was supposed to be active (never an explicit pause). A stale open
             // session is closed at the last persisted observation by begin(), never back-filled.
             if (!begun) {
-                if (canResumeAfterSystemKill()) begin(clearManualPause = false) else { stopSelf(); return START_NOT_STICKY }
+                if (canResumeAfterSystemKill()) begin(clearManualPause = false) else { stopWithoutTracking(); return START_NOT_STICKY }
             }
             return if (begun) START_STICKY else START_NOT_STICKY
         }
@@ -172,7 +172,7 @@ class TrackingService : Service() {
                 if (!begun) {
                     // Refuse to run without a visible ongoing notification.
                     if (!notificationsVisible()) {
-                        stopSelf()
+                        stopWithoutTracking()
                         return START_NOT_STICKY
                     }
                     begin(clearManualPause = true)
@@ -181,7 +181,7 @@ class TrackingService : Service() {
 
             ACTION_SYSTEM_RESUME -> {
                 if (!begun) {
-                    if (canResumeAfterSystemKill(intent?.getBooleanExtra(EXTRA_REQUIRE_BOOT_OPT_IN, false) ?: false)) begin(clearManualPause = false) else stopSelf()
+                    if (canResumeAfterSystemKill(intent?.getBooleanExtra(EXTRA_REQUIRE_BOOT_OPT_IN, false) ?: false)) begin(clearManualPause = false) else stopWithoutTracking()
                 }
             }
 
@@ -194,7 +194,7 @@ class TrackingService : Service() {
                         refreshNotification(EstimateStatus.MEDIA_PAUSED, false)
                     }
                 } else {
-                    stopSelf()
+                    stopWithoutTracking()
                 }
             }
 
@@ -204,7 +204,7 @@ class TrackingService : Service() {
             ACTION_ACK_REMINDER -> handleAcknowledgeReminder()
             ACTION_DISMISS_LIVE -> handleLiveUpdateDismissed()
 
-            else -> stopSelf()
+            else -> stopWithoutTracking()
         }
         // v0.12.0: ask the system to restart a tracking service after process kill. Explicit
         // pause / missing notification paths call stopSelf and return !begun → NOT_STICKY.
@@ -760,6 +760,29 @@ class TrackingService : Service() {
         return state.copy(sessions = closed.filter { it.countedMs > 0L })
     }
 
+    /**
+     * A rejected command may still have arrived through startForegroundService().
+     * Android requires startForeground() for that start even when the service decides
+     * to stop immediately; otherwise it kills the process with
+     * ForegroundServiceDidNotStartInTimeException. Satisfy the contract with the
+     * normal tracking notification, then remove it before stopping.
+     */
+    private fun stopWithoutTracking() {
+        try {
+            startForegroundCompat(NOTIFICATION_ID, buildNotification(null, false))
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (e: Exception) {
+            Log.w(TAG, "foreground start contract fallback failed: ${e.javaClass.simpleName}")
+        }
+        TrackingRuntime.status.value = null
+        TrackingRuntime.invitePending.value = false
+        TrackingRuntime.breakRemainingSec.value = null
+        TrackingRuntime.breakArmed.value = false
+        cancelTrackingNotifications(cancelForegroundNotification = true)
+        currentNotificationId = NOTIFICATION_ID
+        stopSelf()
+    }
+
     private fun finishAndStop(nowWall: Long) {
         TingkeStore.update(save = false) { s -> closeOpen(s, nowWall) }
         flushBeforeTeardown()
@@ -769,7 +792,7 @@ class TrackingService : Service() {
 
     private fun requestPause() {
         if (!begun) {
-            stopSelf()
+            stopWithoutTracking()
             return
         }
         val nowWall = System.currentTimeMillis()
@@ -886,7 +909,7 @@ class TrackingService : Service() {
 
     private fun handleStartBreak() {
         if (!begun) {
-            stopSelf()
+            stopWithoutTracking()
             return
         }
         if (lastStatus != EstimateStatus.MEDIA_PAUSED ||
@@ -906,7 +929,7 @@ class TrackingService : Service() {
      */
     private fun handleArmBreak() {
         if (!begun) {
-            stopSelf()
+            stopWithoutTracking()
             return
         }
         val snapshot = TingkeStore.state.value
@@ -932,7 +955,7 @@ class TrackingService : Service() {
 
     private fun handleCancelBreak() {
         if (!begun) {
-            stopSelf()
+            stopWithoutTracking()
             return
         }
         if (breakStartedMono == null) return
@@ -947,7 +970,7 @@ class TrackingService : Service() {
 
     private fun handleAcknowledgeReminder() {
         if (!begun) {
-            stopSelf()
+            stopWithoutTracking()
             return
         }
         if (lastStatus != EstimateStatus.COUNTING) return

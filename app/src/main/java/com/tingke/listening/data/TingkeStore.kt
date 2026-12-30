@@ -38,7 +38,16 @@ object TingkeStore {
     private val saver = SnapshotSaveScheduler(
         enqueue = { task -> executor.execute(task) },
         write = { snapshot -> stateWriter.write(snapshot) },
-        onResult = { error -> _persistenceError.value = error?.javaClass?.simpleName },
+        onResult = { error ->
+            val previous = _persistenceError.value
+            val current = error?.javaClass?.simpleName
+            _persistenceError.value = current
+            if (current != null) {
+                DiagnosticsLog.event("persist", "write_failed", current)
+            } else if (previous != null) {
+                DiagnosticsLog.event("persist", "write_recovered")
+            }
+        },
     )
 
     fun init(context: Context) {
@@ -52,6 +61,11 @@ object TingkeStore {
             val loaded = StateFileRecovery.load(stateFile, backupFile)
             _state.value = loaded
             initialized = true
+            DiagnosticsLog.event(
+                "state",
+                "store_init",
+                "sessions=${loaded.sessions.size} feelings=${loaded.feelings.size} calibrations=${loaded.volumeCalibrations.size}",
+            )
             val pruned = Retention.prune(loaded, System.currentTimeMillis())
             if (pruned != loaded) update { pruned }
         }
@@ -79,6 +93,7 @@ object TingkeStore {
     /** Explicit retry for a previously failed write, always using the newest state. */
     fun retryPersistence() {
         if (!initialized) return
+        DiagnosticsLog.event("persist", "retry_requested")
         scheduleSave(_state.value)
     }
 
@@ -91,17 +106,20 @@ object TingkeStore {
         if (!initialized) return true
         scheduleSave(_state.value)
         val barrier = CountDownLatch(1)
-        return try {
+        val ok = try {
             executor.execute { barrier.countDown() }
             barrier.await(timeoutMs.coerceAtLeast(0L), TimeUnit.MILLISECONDS) &&
                 !saver.hasPending() && _persistenceError.value == null
         } catch (_: Exception) {
             false
         }
+        if (!ok) DiagnosticsLog.event("persist", "flush_incomplete", "timeoutMs=$timeoutMs")
+        return ok
     }
 
     fun applyImport(payload: ImportPayload) {
         update { current -> ExportCodec.applyImport(current, payload) }
+        DiagnosticsLog.event("state", "import_applied", "sessions=${payload.sessions.size} feelings=${payload.feelings.size}")
     }
 
     /** Clears all recorded history and weekly choices; keeps onboarding and starts in a paused state. */
@@ -121,7 +139,10 @@ object TingkeStore {
                 volumeCalibrations = emptyList(),
             )
         }
-        if (initialized) StateFileRecovery.deleteCorruptCopies(stateFile)
+        if (initialized) {
+            StateFileRecovery.deleteCorruptCopies(stateFile)
+            DiagnosticsLog.event("state", "cleared_all")
+        }
     }
 
     fun addBreak(nowMs: Long = System.currentTimeMillis()): BreakRecord {

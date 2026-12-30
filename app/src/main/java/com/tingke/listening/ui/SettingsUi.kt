@@ -167,6 +167,7 @@ internal fun SettingsScreen(
     onLiveUpdateChange: (Boolean) -> Unit,
     onLiveUpdateThresholdChange: (Int) -> Unit,
     onOpenLiveUpdateSettings: () -> Unit,
+    onExportDiagnostics: () -> Unit,
     onExportClick: () -> Unit,
     onImportClick: () -> Unit,
     onClearClick: () -> Unit,
@@ -283,6 +284,7 @@ internal fun SettingsScreen(
                         onDeviceNamesChange = onDeviceNamesChange,
                         onAutoResumeChange = onAutoResumeChange,
                         onHeadsetPromptChange = onHeadsetPromptChange,
+                        onExportDiagnostics = onExportDiagnostics,
                     )
                     "calibration" -> VolumeCalibrationPage(state = state)
                     "weekly" -> SettingsWeeklyPage(
@@ -579,6 +581,7 @@ private fun SettingsDevicesPage(
     onDeviceNamesChange: (Boolean) -> Unit,
     onAutoResumeChange: (Boolean) -> Unit,
     onHeadsetPromptChange: (Boolean) -> Unit,
+    onExportDiagnostics: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -788,6 +791,28 @@ private fun SettingsDevicesPage(
                     modifier = Modifier.heightIn(min = 48.dp).testTag("openBatterySettings"),
                 ) { Text("电池优化设置", fontSize = 13.sp) }
             }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    Surface(
+        shape = RoundedCornerShape(TingkeDimens.CardCorner),
+        color = colors.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(TingkeDimens.CardPadding)) {
+            Text("诊断日志", fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, color = colors.onSurface)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "仅在本机记录服务生命周期、跟踪状态变化、音频路由类别、通知/电池状态与保存错误；不记录音频、通知内容、耳机名称、地址或收听记录。遇到后台停止、通知消失等问题时导出并发送给开发者。",
+                fontSize = 13.sp,
+                lineHeight = 20.sp,
+                color = colors.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            TextButton(
+                onClick = onExportDiagnostics,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("exportDiagnostics"),
+            ) { Text("导出诊断日志", fontSize = 13.sp) }
         }
     }
 }

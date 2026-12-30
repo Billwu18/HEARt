@@ -34,6 +34,7 @@ import com.tingke.listening.data.ArmedBreakPolicy
 import com.tingke.listening.data.BREAK_SECONDS
 import com.tingke.listening.data.ContinuousReminderPolicy
 import com.tingke.listening.data.DayRecord
+import com.tingke.listening.data.DiagnosticsLog
 import com.tingke.listening.data.EstimateStatus
 import com.tingke.listening.data.Estimator
 import com.tingke.listening.data.ElapsedTimePolicy
@@ -136,16 +137,19 @@ class TrackingService : Service() {
 
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            DiagnosticsLog.event("audio", "devices_added", "count=${addedDevices?.size ?: 0}")
             nudge()
         }
 
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            DiagnosticsLog.event("audio", "devices_removed", "count=${removedDevices?.size ?: 0}")
             nudge()
         }
     }
 
     private val playbackCallback = object : AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
+            DiagnosticsLog.event("audio", "playback_changed", "count=${configs?.size ?: 0}")
             nudge()
         }
     }
@@ -155,16 +159,20 @@ class TrackingService : Service() {
         audioManager = getSystemService(AudioManager::class.java)
         TingkeStore.init(applicationContext)
         ensureChannel(this)
+        DiagnosticsLog.event("service", "create")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
+        DiagnosticsLog.event("service", "command", action?.substringAfterLast('.') ?: "sticky")
         if (action == null) {
             // v0.12.0: START_STICKY delivery after the system killed the process. Resume only
             // if tracking was supposed to be active (never an explicit pause). A stale open
             // session is closed at the last persisted observation by begin(), never back-filled.
             if (!begun) {
-                if (canResumeAfterSystemKill()) begin(clearManualPause = false) else { stopWithoutTracking(); return START_NOT_STICKY }
+                val allowed = canResumeAfterSystemKill()
+                DiagnosticsLog.event("service", "sticky_restart", "allowed=$allowed")
+                if (allowed) begin(clearManualPause = false) else { stopWithoutTracking(); return START_NOT_STICKY }
             }
             return if (begun) START_STICKY else START_NOT_STICKY
         }
@@ -173,6 +181,7 @@ class TrackingService : Service() {
                 if (!begun) {
                     // Refuse to run without a visible ongoing notification.
                     if (!notificationsVisible()) {
+                        DiagnosticsLog.event("service", "start_rejected", "notifications_hidden")
                         stopWithoutTracking()
                         return START_NOT_STICKY
                     }
@@ -182,7 +191,9 @@ class TrackingService : Service() {
 
             ACTION_SYSTEM_RESUME -> {
                 if (!begun) {
-                    if (canResumeAfterSystemKill(intent?.getBooleanExtra(EXTRA_REQUIRE_BOOT_OPT_IN, false) ?: false)) begin(clearManualPause = false) else stopWithoutTracking()
+                    val allowed = canResumeAfterSystemKill(intent?.getBooleanExtra(EXTRA_REQUIRE_BOOT_OPT_IN, false) ?: false)
+                    DiagnosticsLog.event("service", "system_resume", "allowed=$allowed")
+                    if (allowed) begin(clearManualPause = false) else stopWithoutTracking()
                 }
             }
 
@@ -218,6 +229,7 @@ class TrackingService : Service() {
         // Swiping the task is not treated as a stop request; if the system later
         // kills the process the surviving open session is closed at the last
         // persisted observation on the next explicit start (never back-filled).
+        DiagnosticsLog.event("service", "task_removed", "begun=$begun")
         TingkeStore.persistCurrent()
         super.onTaskRemoved(rootIntent)
     }
@@ -228,6 +240,7 @@ class TrackingService : Service() {
 
     private fun begin(clearManualPause: Boolean) {
         // Only explicit user start may clear manual pause. Automatic recovery preserves intent.
+        DiagnosticsLog.event("tracking", "begin", "clearManualPause=$clearManualPause")
         if (clearManualPause) {
             TingkeStore.update(save = false) { if (it.statsPaused) it.copy(statsPaused = false) else it }
         }
@@ -288,18 +301,23 @@ class TrackingService : Service() {
         // Clear a stale live record from an earlier process generation before starting fresh.
         cancelTrackingNotifications(cancelForegroundNotification = false)
         startForegroundCompat(NOTIFICATION_ID, notification)
+        DiagnosticsLog.event("service", "foreground_started")
         currentNotificationId = NOTIFICATION_ID
         lastLiveUpdateKind = LiveUpdateKind.NONE
     }
 
     private fun registerCallbacks() {
-        if (!deviceCallbackRegistration.register()) Log.w(TAG, "audio device callback registration failed")
-        if (!playbackCallbackRegistration.register()) Log.w(TAG, "audio playback callback registration failed")
+        val deviceOk = deviceCallbackRegistration.register()
+        val playbackOk = playbackCallbackRegistration.register()
+        DiagnosticsLog.event("audio", "callbacks_registered", "device=$deviceOk playback=$playbackOk")
+        if (!deviceOk) Log.w(TAG, "audio device callback registration failed")
+        if (!playbackOk) Log.w(TAG, "audio playback callback registration failed")
     }
 
     private fun unregisterCallbacks() {
         deviceCallbackRegistration.unregister()
         playbackCallbackRegistration.unregister()
+        DiagnosticsLog.event("audio", "callbacks_unregistered")
     }
 
     /**
@@ -558,6 +576,13 @@ class TrackingService : Service() {
                     "music=${observation.musicActive} usageConfirmed=${observation.mediaUsageConfirmed} " +
                     "anyConfig=${observation.anyPlaybackConfig} delta=${delta}ms",
             )
+            DiagnosticsLog.event(
+                "status",
+                "${prevStatus?.name ?: "NONE"}->${newStatus.name}",
+                "kinds=${observation.headphoneKinds.size} competing=${observation.hasCompetingExternalOutput} " +
+                    "music=${observation.musicActive} usage=${observation.mediaUsageConfirmed} " +
+                    "config=${observation.anyPlaybackConfig} delta=${delta}ms",
+            )
         }
         lastStatus = newStatus
         lastTickMono = nowMono
@@ -768,6 +793,7 @@ class TrackingService : Service() {
      * normal tracking notification, then remove it before stopping.
      */
     private fun stopWithoutTracking() {
+        DiagnosticsLog.event("service", "stop_without_tracking")
         try {
             startForegroundCompat(NOTIFICATION_ID, buildNotification(null, false))
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -784,6 +810,7 @@ class TrackingService : Service() {
     }
 
     private fun finishAndStop(nowWall: Long) {
+        DiagnosticsLog.event("service", "finish_stop")
         TingkeStore.update(save = false) { s -> closeOpen(s, nowWall) }
         flushBeforeTeardown()
         teardown()
@@ -792,9 +819,11 @@ class TrackingService : Service() {
 
     private fun requestPause() {
         if (!begun) {
+            DiagnosticsLog.event("service", "pause_ignored", "not_begun")
             stopWithoutTracking()
             return
         }
+        DiagnosticsLog.event("service", "pause")
         val nowWall = System.currentTimeMillis()
         TingkeStore.update(save = false) { s -> closeOpen(s.copy(statsPaused = true), nowWall) }
         flushBeforeTeardown()
@@ -805,12 +834,14 @@ class TrackingService : Service() {
     /** Bounded best-effort flush for both system-destroy and explicit pause paths. */
     private fun flushBeforeTeardown() {
         val flushed = TingkeStore.flush(timeoutMs = 500L)
+        DiagnosticsLog.event("persist", "flush_before_teardown", "ok=$flushed")
         if (!flushed) {
             Log.w(TAG, "state flush did not complete before service teardown")
         }
     }
 
     private fun teardown() {
+        DiagnosticsLog.event("service", "teardown", "begun=$begun")
         begun = false
         updateCountingWakeLock(false)
         handler.removeCallbacksAndMessages(null)
@@ -833,6 +864,7 @@ class TrackingService : Service() {
     }
 
     override fun onDestroy() {
+        DiagnosticsLog.event("service", "destroy", "begun=$begun")
         updateCountingWakeLock(false)
         if (begun) {
             // The system is destroying us without an explicit pause. Settle only

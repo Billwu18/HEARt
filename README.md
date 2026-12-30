@@ -8,7 +8,7 @@ rhythm by day and by week, and can optionally invite you to take a 30-second
 break. It does not record audio, use the network, or require an account. It
 does not present estimates as acoustic measurements or medical advice.
 
-> Current version: **0.17.6** (`versionCode 49`), for Android 12 and later.
+> Current version: **0.17.7** (`versionCode 50`), for Android 12 and later.
 > The interface is available in English and Simplified Chinese. Source and
 > tests are reproducible; signing keys and APK binaries are not committed.
 
@@ -21,7 +21,7 @@ does not present estimates as acoustic measurements or medical advice.
 | [![HEARt Today screen in Material You dark theme](docs/images/en/today-dark-material-you.png)](docs/images/en/today-dark-material-you.png) | [![HEARt appearance settings in Material You dark theme](docs/images/en/appearance-dark-material-you.png)](docs/images/en/appearance-dark-material-you.png) |
 
 These are real English-interface screenshots from the **v0.17.5** device build.
-The normal-state screens shown here are unchanged in v0.17.6. They were captured
+The normal-state screens shown here are unchanged in v0.17.7. They were captured
 on a Xiaomi MIX 2 running Android 15. Today in light mode uses the fixed teal
 theme; the other three use Material You + Dark. Device system bars are retained.
 Values are the test device's estimates at that moment, not a typical usage
@@ -171,8 +171,9 @@ are currently written in Chinese.
 - [Volume calibration](docs/calibration.md)
 - [Data format and migration](docs/data-format.md)
 - [Timekeeping and session accounting](docs/timekeeping.md)
-- [v0.17.6 build verification](docs/verification-v0.17.6.md)
-- [v0.17.6 release notes](docs/releases/v0.17.6.md)
+- [Local diagnostic log and export](docs/diagnostics.md)
+- [v0.17.7 build verification](docs/verification-v0.17.7.md)
+- [v0.17.7 release notes](docs/releases/v0.17.7.md)
 - [Third-party components and asset licenses](THIRD_PARTY_NOTICES.md)
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 - [Changelog](CHANGELOG.md)

@@ -127,6 +127,8 @@ import com.tingke.listening.data.BREAK_SECONDS
 import com.tingke.listening.data.AudioGainCurves
 import com.tingke.listening.data.BreakRecord
 import com.tingke.listening.data.DayRecord
+import com.tingke.listening.data.DiagnosticsLog
+import com.tingke.listening.data.DiagnosticsReport
 import com.tingke.listening.data.EstimateStatus
 import com.tingke.listening.data.ExportCodec
 import com.tingke.listening.data.FeelingEstimate
@@ -165,6 +167,8 @@ import com.tingke.listening.ui.theme.TingkeMotion
 import com.tingke.listening.ui.theme.TingkeType
 import kotlinx.coroutines.delay
 import java.time.ZoneId
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -437,6 +441,16 @@ fun TingkeApp() {
             }
         }
     }
+    val diagnosticsExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) {
+            val ok = writeTextToUri(context, uri, DiagnosticsReport.build(context))
+            if (ok) {
+                toast("诊断日志已导出至所选文件。", actionLabel = null)
+            } else {
+                toast("诊断日志导出失败：无法写入所选位置，请更换位置后重试。")
+            }
+        }
+    }
 
     if (onboardingVisible) {
         OnboardingScreen(
@@ -703,6 +717,12 @@ fun TingkeApp() {
                                         toast("无法打开系统实时更新设置。")
                                     }
                                 }
+                            },
+                            onExportDiagnostics = {
+                                DiagnosticsLog.event("ui", "diagnostics_export_requested")
+                                val name = "tingke-diagnostics-" +
+                                    LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".txt"
+                                diagnosticsExportLauncher.launch(name)
                             },
                             onExportClick = { sheet = SheetState.ExportConfirm },
                             onImportClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },

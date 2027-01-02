@@ -919,7 +919,6 @@ class TrackingService : Service() {
     private fun updateCountingWakeLock(active: Boolean) {
         try {
             if (active) {
-                if (countingWakeLock?.isHeld == true) return
                 val existing = countingWakeLock
                 if (existing == null) {
                     val pm = getSystemService(PowerManager::class.java) ?: return
@@ -927,7 +926,7 @@ class TrackingService : Service() {
                         setReferenceCounted(false)
                     }
                 }
-                countingWakeLock?.acquire()
+                countingWakeLock?.acquire(COUNTING_WAKELOCK_TIMEOUT_MS)
             } else {
                 countingWakeLock?.let { if (it.isHeld) it.release() }
                 countingWakeLock = null
@@ -1339,6 +1338,7 @@ class TrackingService : Service() {
         private const val CHANNEL_ID = "tingke_tracking"
         private const val NOTIFICATION_ID = 1001
         private const val LIVE_NOTIFICATION_ID = 1003
+        private const val COUNTING_WAKELOCK_TIMEOUT_MS = 30L * 60L * 1000L
         private const val TICK_MS = 1_000L
         private const val PERSIST_EVERY_MS = 3_000L
         private const val NOTIFY_REFRESH_MS = 30_000L

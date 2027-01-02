@@ -20,6 +20,7 @@ object TingkeStore {
     private lateinit var stateFile: File
     private lateinit var backupFile: File
     private lateinit var stateWriter: AtomicStateFileWriter
+    @Volatile
     private var initialized = false
 
     private val _state = MutableStateFlow(PersistedState())
